@@ -520,16 +520,19 @@ pub fn generate_keypair<R: rand::Rng + rand::CryptoRng + ?Sized>(
     (sk, pk)
 }
 
-/// Constructor for unit testing. (Calls `generate_keypair` if all
-/// the relevant features are on to get coverage of that functoin.)
+/// Constructor for unit testing.
 #[cfg(test)]
-#[cfg(all(feature = "rand", feature = "std"))]
-#[allow(deprecated)] // Exercise the caller-supplied RNG compatibility API.
-fn test_random_keypair() -> (key::SecretKey, key::PublicKey) { generate_keypair(&mut rand::rng()) }
+#[cfg(feature = "getrandom")]
+fn test_random_keypair() -> (key::SecretKey, key::PublicKey) {
+    let kp = Keypair::random().unwrap();
+    let sk = SecretKey::from_keypair(&kp);
+    let pk = key::PublicKey::from_keypair(&kp);
+    (sk, pk)
+}
 
 /// Constructor for unit testing.
 #[cfg(test)]
-#[cfg(not(all(feature = "rand", feature = "std")))]
+#[cfg(not(feature = "getrandom"))]
 fn test_random_keypair() -> (key::SecretKey, key::PublicKey) {
     let sk = SecretKey::test_random();
     let pk = key::PublicKey::from_secret_key(&sk);
@@ -606,7 +609,6 @@ impl rand::RngCore for TestRng {
 impl rand::CryptoRng for TestRng {}
 
 #[cfg(test)]
-#[allow(deprecated)] // Exercise the caller-supplied RNG compatibility API.
 mod tests {
     use std::str::FromStr;
 
@@ -704,9 +706,10 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(feature = "rand", feature = "std"))]
+    #[cfg(feature = "getrandom")]
     fn test_preallocation() {
-        let (sk, pk) = crate::generate_keypair(&mut rand::rng());
+        let (sk, pk) = crate::test_random_keypair();
+
         let msg = Message::from_digest([2u8; 32]);
         // Try signing
         assert_eq!(ecdsa::sign_deterministic(msg, &sk), ecdsa::sign_deterministic(msg, &sk));
@@ -718,13 +721,13 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(feature = "rand", feature = "std"))]
+    #[cfg(feature = "getrandom")]
     fn capabilities() {
-        let msg = crate::random_32_bytes(&mut rand::rng());
+        let msg = crate::random::weak_random32();
         let msg = Message::from_digest(msg);
 
         // Try key generation
-        let (sk, pk) = crate::generate_keypair(&mut rand::rng());
+        let (sk, pk) = crate::test_random_keypair();
 
         // Try signing
         assert_eq!(ecdsa::sign_deterministic(msg, &sk), ecdsa::sign_deterministic(msg, &sk));
@@ -743,13 +746,13 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(feature = "rand", feature = "std"))]
+    #[cfg(feature = "getrandom")]
     fn signature_serialize_roundtrip() {
         for _ in 0..100 {
-            let msg = crate::random_32_bytes(&mut rand::rng());
+            let msg = crate::random::weak_random32();
             let msg = Message::from_digest(msg);
 
-            let (sk, _) = crate::generate_keypair(&mut rand::rng());
+            let (sk, _) = crate::test_random_keypair();
             let sig1 = ecdsa::sign(msg, &sk);
             let der = sig1.serialize_der();
             let sig2 = ecdsa::Signature::from_der(&der[..]).unwrap();
@@ -828,14 +831,14 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(feature = "rand", feature = "std"))]
+    #[cfg(feature = "getrandom")]
     fn sign_and_verify_ecdsa() {
         let noncedata = [42u8; 32];
         for _ in 0..100 {
-            let msg = crate::random_32_bytes(&mut rand::rng());
+            let msg = crate::random::weak_random32();
             let msg = Message::from_digest(msg);
 
-            let (sk, pk) = crate::generate_keypair(&mut rand::rng());
+            let (sk, pk) = crate::test_random_keypair();
             let sig = ecdsa::sign(msg, &sk);
             assert_eq!(ecdsa::verify(&sig, msg, &pk), Ok(()));
             let noncedata_sig = ecdsa::sign_with_noncedata(msg, &sk, &noncedata);
@@ -860,7 +863,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(feature = "rand", feature = "std"))]
+    #[cfg(feature = "getrandom")]
     fn sign_and_verify_extreme() {
         // Wild keys: 1, CURVE_ORDER - 1
         // Wild msgs: 1, CURVE_ORDER - 1
@@ -891,16 +894,16 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(feature = "rand", feature = "std"))]
+    #[cfg(feature = "getrandom")]
     fn sign_and_verify_fail() {
-        let msg = crate::random_32_bytes(&mut rand::rng());
+        let msg = crate::random::weak_random32();
         let msg = Message::from_digest(msg);
 
-        let (sk, pk) = crate::generate_keypair(&mut rand::rng());
+        let (sk, pk) = crate::test_random_keypair();
 
         let sig = ecdsa::sign(msg, &sk);
 
-        let msg = crate::random_32_bytes(&mut rand::rng());
+        let msg = crate::random::weak_random32();
         let msg = Message::from_digest(msg);
         assert_eq!(ecdsa::verify(&sig, msg, &pk), Err(Error::IncorrectSignature));
     }
@@ -1059,20 +1062,17 @@ mod tests {
 }
 
 #[cfg(bench)]
-#[cfg(all(feature = "rand", feature = "std"))]
-#[allow(deprecated)] // Exercise the caller-supplied RNG compatibility API.
+#[cfg(feature = "getrandom")]
 mod benches {
-    use rand::SeedableRng as _;
     use test::{black_box, Bencher};
 
     use super::*;
-    use crate::TestRng as SmallRng;
 
     #[bench]
     pub fn generate(bh: &mut Bencher) {
-        let mut r = SmallRng::seed_from_u64(1);
         bh.iter(|| {
-            let (sk, pk) = crate::generate_keypair(&mut r);
+            let kp = Keypair::random().unwrap();
+            let (sk, pk) = (kp.secret_key(), kp.public_key());
             black_box(sk);
             black_box(pk);
         });
@@ -1080,9 +1080,10 @@ mod benches {
 
     #[bench]
     pub fn bench_sign_ecdsa(bh: &mut Bencher) {
-        let msg = crate::random_32_bytes(&mut rand::rng());
+        let msg = crate::random::weak_random32();
         let msg = Message::from_digest(msg);
-        let (sk, _) = crate::generate_keypair(&mut rand::rng());
+        let kp = Keypair::random().unwrap();
+        let sk = kp.secret_key();
 
         bh.iter(|| {
             let sig = crate::ecdsa::sign(msg, &sk);
@@ -1092,9 +1093,10 @@ mod benches {
 
     #[bench]
     pub fn bench_verify_ecdsa(bh: &mut Bencher) {
-        let msg = crate::random_32_bytes(&mut rand::rng());
+        let msg = crate::random::weak_random32();
         let msg = Message::from_digest(msg);
-        let (sk, pk) = crate::generate_keypair(&mut rand::rng());
+        let kp = Keypair::random().unwrap();
+        let (sk, pk) = (kp.secret_key(), kp.public_key());
         let sig = crate::ecdsa::sign(msg, &sk);
 
         bh.iter(|| {

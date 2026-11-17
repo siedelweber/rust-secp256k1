@@ -1467,15 +1467,13 @@ mod test {
     #[cfg(not(secp256k1_fuzz))]
     use hex_lit::hex;
     #[cfg(feature = "rand")]
-    use rand::{self, RngCore, SeedableRng as _};
+    use rand::RngCore;
     use serde_test::{Configure, Token};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     use super::*;
     use crate::Error::{InvalidPublicKey, InvalidSecretKey};
-    #[cfg(feature = "rand")]
-    use crate::TestRng as SmallRng;
     use crate::{constants, NonZeroScalar, Scalar};
 
     #[test]
@@ -1685,11 +1683,11 @@ mod test {
     }
 
     #[test]
-    #[cfg(feature = "rand")]
     #[cfg(feature = "alloc")]
-    #[allow(deprecated)] // Keep the caller-supplied deterministic RNG.
     fn test_debug_output() {
-        let (sk, _) = crate::generate_keypair(&mut SmallRng::from_seed([0; 16]));
+        let sk =
+            SecretKey::from_str("a3da5346582b9273dd4a2bb83bbdfad9c398863cff589b1c4646accc16fde327")
+                .unwrap();
 
         assert_eq!(&format!("{:?}", sk), "SecretKey(55f970894288f83a)");
 
@@ -1801,10 +1799,11 @@ mod test {
 
     #[test]
     #[cfg(not(secp256k1_fuzz))]
-    #[cfg(feature = "rand")]
-    #[allow(deprecated)] // Keep the caller-supplied deterministic RNG.
     fn test_pubkey_serialize() {
-        let (_, pk1) = crate::generate_keypair(&mut SmallRng::from_seed([1; 16]));
+        let pk1 = PublicKey::from_str(
+            "0238df46137e03c29b58a72536628acb886242f7ac6532c16a6c37fc73b07d5829",
+        )
+        .unwrap();
         assert_eq!(
             &pk1.serialize_uncompressed()[..],
             &[

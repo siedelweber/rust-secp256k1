@@ -259,16 +259,17 @@ mod tests {
 }
 
 #[cfg(bench)]
-#[cfg(all(feature = "rand", feature = "std"))] // Currently only a single bench that requires "rand" + "std".
+#[cfg(feature = "getrandom")] // Currently only a single bench that requires "getrandom"
 mod benches {
     use test::{black_box, Bencher};
 
     use super::SharedSecret;
+    use crate::Keypair;
 
     #[bench]
-    #[allow(deprecated)] // Exercise the caller-supplied RNG compatibility API.
     pub fn bench_ecdh(bh: &mut Bencher) {
-        let (sk, pk) = crate::generate_keypair(&mut rand::rng());
+        let kp = Keypair::random().unwrap();
+        let (sk, pk) = (kp.secret_key(), kp.public_key());
 
         bh.iter(|| {
             let res = SharedSecret::new(&pk, &sk);

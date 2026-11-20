@@ -83,7 +83,7 @@ extern "C" {
  *  encoded numbers are out of range, signature validation with it is
  *  guaranteed to fail for every message and public key.
  */
-int rustsecp256k1_v0_14_ecdsa_signature_parse_der_lax(
+int ecdsa_signature_parse_der_lax(
     const rustsecp256k1_v0_14_context* ctx,
     rustsecp256k1_v0_14_ecdsa_signature* sig,
     const unsigned char *input,

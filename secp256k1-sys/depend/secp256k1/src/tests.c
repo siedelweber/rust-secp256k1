@@ -7133,7 +7133,7 @@ static int test_ecdsa_der_parse(const unsigned char *sig, size_t siglen, int cer
         roundtrips_der = (len_der == siglen) && rustsecp256k1_v0_14_memcmp_var(roundtrip_der, sig, siglen) == 0;
     }
 
-    parsed_der_lax = rustsecp256k1_v0_14_ecdsa_signature_parse_der_lax(CTX, &sig_der_lax, sig, siglen);
+    parsed_der_lax = ecdsa_signature_parse_der_lax(CTX, &sig_der_lax, sig, siglen);
     if (parsed_der_lax) {
         ret |= (!rustsecp256k1_v0_14_ecdsa_signature_serialize_compact(CTX, compact_der_lax, &sig_der_lax)) << 10;
         valid_der_lax = (rustsecp256k1_v0_14_memcmp_var(compact_der_lax, zeroes, 32) != 0) && (rustsecp256k1_v0_14_memcmp_var(compact_der_lax + 32, zeroes, 32) != 0);

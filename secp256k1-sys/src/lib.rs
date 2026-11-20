@@ -17,6 +17,7 @@ extern crate alloc;
 #[cfg(secp256k1_fuzz)]
 const THIS_UNUSED_CONSTANT_IS_YOUR_WARNING_THAT_ALL_THE_CRYPTO_IN_THIS_LIB_IS_DISABLED_FOR_FUZZING: usize = 0;
 
+mod lax_der;
 mod macros;
 pub mod types;
 
@@ -26,6 +27,7 @@ pub mod recovery;
 use core::ptr::NonNull;
 use core::{ptr, slice};
 
+pub use lax_der::ecdsa_signature_parse_der_lax;
 use types::*;
 
 /// Flag for context to enable no precomputation
@@ -603,17 +605,6 @@ extern "C" {
         cx: *const Context,
         sig: *mut Signature,
         input64: *const c_uchar,
-    ) -> c_int;
-
-    #[cfg_attr(
-        not(rust_secp_no_symbol_renaming),
-        link_name = "rustsecp256k1_v0_14_ecdsa_signature_parse_der_lax"
-    )]
-    pub fn ecdsa_signature_parse_der_lax(
-        cx: *const Context,
-        sig: *mut Signature,
-        input: *const c_uchar,
-        in_len: size_t,
     ) -> c_int;
 
     #[cfg_attr(

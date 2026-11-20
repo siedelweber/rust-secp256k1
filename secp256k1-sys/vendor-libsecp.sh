@@ -113,11 +113,6 @@ find "$DIR" \
     -not -name "CHANGELOG.md" \
     -type f \
     -print0 | xargs -0 sed -i "/^#include/! s/secp256k1_/rustsecp256k1_v${SECP_VENDOR_VERSION_CODE}_/g"
-# special rule for a method that is not prefixed in libsecp
-find "$DIR" \
-    -not -path '*/\.*' \
-    -type f \
-    -print0 | xargs -0 sed -i "/^#include/! s/ecdsa_signature_parse_der_lax/rustsecp256k1_v${SECP_VENDOR_VERSION_CODE}_ecdsa_signature_parse_der_lax/g"
 
 cd "$SECP_SYS"
 # Update the `links = ` in the manifest file.

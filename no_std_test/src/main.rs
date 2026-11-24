@@ -50,35 +50,15 @@ use core::fmt::{self, Write};
 use core::panic::PanicInfo;
 
 use secp256k1::ecdh::{self, SharedSecret};
-use secp256k1::ffi::types::AlignedType;
-use secp256k1::rand::{CryptoRng, RngCore};
 use secp256k1::*;
 
 fn abort() -> ! { unsafe { libc::abort() } }
 
-struct FakeRng;
-impl RngCore for FakeRng {
-    fn next_u32(&mut self) -> u32 { 57 }
-    fn next_u64(&mut self) -> u64 { 57 }
-    fn fill_bytes(&mut self, dest: &mut [u8]) {
-        for i in dest {
-            *i = 57;
-        }
-    }
-}
-impl CryptoRng for FakeRng {}
-
 #[no_mangle]
 pub extern "C" fn main(_argc: i32, _argv: *const *const u8) -> i32 {
-    let mut buf = [AlignedType::zeroed(); 70_000];
-    let size = Secp256k1::preallocate_size();
-    unsafe { libc::printf("needed size: %d\n\0".as_ptr() as _, size) };
-
-    let mut secp = Secp256k1::preallocated_new(&mut buf).unwrap();
-    secp.randomize(&mut FakeRng);
-    let secret_key = SecretKey::new(&mut FakeRng);
+    let secret_key = SecretKey::random().unwrap();
     let public_key = PublicKey::from_secret_key(&secret_key);
-    let message = Message::from_digest_slice(&[0xab; 32]).expect("32 bytes");
+    let message = Message::from_digest([0xab; 32]);
 
     let sig = ecdsa::sign(message, &secret_key);
     assert!(ecdsa::verify(&sig, message, &public_key).is_ok());
@@ -101,7 +81,7 @@ pub extern "C" fn main(_argc: i32, _argv: *const *const u8) -> i32 {
     #[cfg(feature = "alloc")]
     {
         let public_key = PublicKey::from_secret_key(&secret_key);
-        let message = Message::from_digest_slice(&[0xab; 32]).expect("32 bytes");
+        let message = Message::from_digest([0xab; 32]);
 
         let sig = ecdsa::sign(message, &secret_key);
         assert!(ecdsa::verify(&sig, message, &public_key).is_ok());

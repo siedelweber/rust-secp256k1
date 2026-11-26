@@ -1641,20 +1641,16 @@ impl Session {
 }
 
 #[cfg(test)]
-#[allow(deprecated)] // Exercise the caller-supplied RNG compatibility API.
 mod tests {
     use super::*;
-    #[cfg(feature = "std")]
-    #[cfg(feature = "rand")]
+    #[cfg(feature = "getrandom")]
     use crate::PublicKey;
 
     #[test]
-    #[cfg(feature = "std")]
-    #[cfg(feature = "rand")]
+    #[cfg(feature = "getrandom")]
     fn session_secret_rand() {
-        let mut rng = rand::rng();
-        let session_secrand = SessionSecretRand::from_rng(&mut rng);
-        let session_secrand1 = SessionSecretRand::from_rng(&mut rng);
+        let session_secrand = SessionSecretRand::random().unwrap();
+        let session_secrand1 = SessionSecretRand::random().unwrap();
         assert_ne!(session_secrand.to_secret_bytes(), [0; 32]); // with overwhelming probability
         assert_ne!(session_secrand.to_secret_bytes(), session_secrand1.to_secret_bytes()); // with overwhelming probability
     }
@@ -1769,11 +1765,8 @@ mod tests {
     fn key_agg_cache_empty_panic() { let _ = KeyAggCache::new(&[]); }
 
     #[test]
-    #[cfg(feature = "std")]
-    #[cfg(feature = "rand")]
+    #[cfg(feature = "getrandom")]
     fn nonce_generation() {
-        let mut rng = rand::rng();
-
         let (_seckey1, pubkey1) = crate::test_random_keypair();
         let (seckey2, pubkey2) = crate::test_random_keypair();
 
@@ -1782,7 +1775,7 @@ mod tests {
         let msg: &[u8; 32] = b"This message is exactly 32 bytes";
 
         // Test nonce generation with KeyAggCache
-        let session_secrand1 = SessionSecretRand::from_rng(&mut rng);
+        let session_secrand1 = SessionSecretRand::random().unwrap();
         let (_sec_nonce1, pub_nonce1) = key_agg_cache.nonce_gen_with_uniform_randomness(
             session_secrand1,
             pubkey1,
@@ -1791,7 +1784,7 @@ mod tests {
         );
 
         // Test direct nonce generation
-        let session_secrand2 = SessionSecretRand::from_rng(&mut rng);
+        let session_secrand2 = SessionSecretRand::random().unwrap();
         let extra_rand = Some([42u8; 32]);
         let (_sec_nonce2, _pub_nonce2) = new_nonce_pair(
             session_secrand2,
@@ -1810,8 +1803,7 @@ mod tests {
 
     #[test]
     #[cfg(not(secp256k1_fuzz))]
-    #[cfg(feature = "std")]
-    #[cfg(feature = "rand")]
+    #[cfg(feature = "getrandom")]
     fn nonce_generation_counter() {
         let (seckey1, pubkey1) = crate::test_random_keypair();
         let (seckey2, pubkey2) = crate::test_random_keypair();
@@ -1846,11 +1838,8 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "std")]
-    #[cfg(feature = "rand")]
+    #[cfg(feature = "getrandom")]
     fn aggregated_nonce() {
-        let mut rng = rand::rng();
-
         let (_seckey1, pubkey1) = crate::test_random_keypair();
         let (_seckey2, pubkey2) = crate::test_random_keypair();
 
@@ -1858,7 +1847,7 @@ mod tests {
 
         let msg: &[u8; 32] = b"This message is exactly 32 bytes";
 
-        let session_secrand1 = SessionSecretRand::from_rng(&mut rng);
+        let session_secrand1 = SessionSecretRand::random().unwrap();
         let (_, pub_nonce1) = key_agg_cache.nonce_gen_with_uniform_randomness(
             session_secrand1,
             pubkey1,
@@ -1866,7 +1855,7 @@ mod tests {
             [42u8; 32],
         );
 
-        let session_secrand2 = SessionSecretRand::from_rng(&mut rng);
+        let session_secrand2 = SessionSecretRand::random().unwrap();
         let (_, pub_nonce2) = key_agg_cache.nonce_gen_with_uniform_randomness(
             session_secrand2,
             pubkey2,
@@ -1899,11 +1888,8 @@ mod tests {
 
     #[test]
     #[cfg(not(secp256k1_fuzz))]
-    #[cfg(feature = "std")]
-    #[cfg(feature = "rand")]
+    #[cfg(feature = "getrandom")]
     fn session_and_partial_signing() {
-        let mut rng = rand::rng();
-
         let (seckey1, pubkey1) = crate::test_random_keypair();
         let (seckey2, pubkey2) = crate::test_random_keypair();
 
@@ -1912,7 +1898,7 @@ mod tests {
 
         let msg: &[u8; 32] = b"This message is exactly 32 bytes";
 
-        let session_secrand1 = SessionSecretRand::from_rng(&mut rng);
+        let session_secrand1 = SessionSecretRand::random().unwrap();
         let (sec_nonce1, pub_nonce1) = key_agg_cache.nonce_gen_with_uniform_randomness(
             session_secrand1,
             pubkey1,
@@ -1920,7 +1906,7 @@ mod tests {
             [42u8; 32],
         );
 
-        let session_secrand2 = SessionSecretRand::from_rng(&mut rng);
+        let session_secrand2 = SessionSecretRand::random().unwrap();
         let (sec_nonce2, pub_nonce2) = key_agg_cache.nonce_gen_with_uniform_randomness(
             session_secrand2,
             pubkey2,
@@ -1958,11 +1944,8 @@ mod tests {
 
     #[test]
     #[cfg(not(secp256k1_fuzz))]
-    #[cfg(feature = "std")]
-    #[cfg(feature = "rand")]
+    #[cfg(feature = "getrandom")]
     fn signature_aggregation_and_verification() {
-        let mut rng = rand::rng();
-
         let (seckey1, pubkey1) = crate::test_random_keypair();
         let (seckey2, pubkey2) = crate::test_random_keypair();
 
@@ -1971,7 +1954,7 @@ mod tests {
 
         let msg: &[u8; 32] = b"This message is exactly 32 bytes";
 
-        let session_secrand1 = SessionSecretRand::from_rng(&mut rng);
+        let session_secrand1 = SessionSecretRand::random().unwrap();
         let (sec_nonce1, pub_nonce1) = key_agg_cache.nonce_gen_with_uniform_randomness(
             session_secrand1,
             pubkey1,
@@ -1979,7 +1962,7 @@ mod tests {
             [42u8; 32],
         );
 
-        let session_secrand2 = SessionSecretRand::from_rng(&mut rng);
+        let session_secrand2 = SessionSecretRand::random().unwrap();
         let (sec_nonce2, pub_nonce2) = key_agg_cache.nonce_gen_with_uniform_randomness(
             session_secrand2,
             pubkey2,
@@ -2020,12 +2003,9 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "std")]
-    #[cfg(feature = "rand")]
+    #[cfg(feature = "getrandom")]
     #[should_panic(expected = "Cannot aggregate an empty slice of partial signatures")]
     fn partial_sig_agg_empty_panic() {
-        let mut rng = rand::rng();
-
         let (_seckey1, pubkey1) = crate::test_random_keypair();
         let (_seckey2, pubkey2) = crate::test_random_keypair();
 
@@ -2036,14 +2016,14 @@ mod tests {
         let key_agg_cache = KeyAggCache::new(pubkeys_ref);
         let msg: &[u8; 32] = b"This message is exactly 32 bytes";
 
-        let session_secrand1 = SessionSecretRand::from_rng(&mut rng);
+        let session_secrand1 = SessionSecretRand::random().unwrap();
         let (_, pub_nonce1) = key_agg_cache.nonce_gen_with_uniform_randomness(
             session_secrand1,
             pubkey1,
             msg,
             [42u8; 32],
         );
-        let session_secrand2 = SessionSecretRand::from_rng(&mut rng);
+        let session_secrand2 = SessionSecretRand::random().unwrap();
         let (_, pub_nonce2) = key_agg_cache.nonce_gen_with_uniform_randomness(
             session_secrand2,
             pubkey2,

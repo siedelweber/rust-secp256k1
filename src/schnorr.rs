@@ -255,8 +255,6 @@ impl<C: Verification> Secp256k1<C> {
 mod tests {
     use core::str::FromStr;
 
-    #[cfg(all(feature = "rand", feature = "std"))]
-    use rand::rngs::ThreadRng;
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
@@ -519,14 +517,10 @@ mod tests {
     // In fuzzing mode secret->public key derivation is different, so
     // this test will never correctly derive the static pubkey.
     #[cfg(not(secp256k1_fuzz))]
-    #[cfg(feature = "rand")]
-    #[allow(deprecated)] // Keep the caller-supplied deterministic RNG.
     fn test_pubkey_serialize() {
-        use rand::SeedableRng as _;
-
-        use crate::TestRng as SmallRng;
-
-        let kp = Keypair::new(&mut SmallRng::from_seed([2; 16]));
+        let kp =
+            Keypair::from_str("0404040403030303080808086a6c5e6ea58686269a130003b3936c3ca497f7cc")
+                .unwrap();
         let (pk, _parity) = kp.x_only_public_key();
         assert_eq!(
             &pk.to_byte_array()[..],

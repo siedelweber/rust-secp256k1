@@ -22,8 +22,6 @@ fn main() {
         .include("depend/secp256k1/src")
         .flag_if_supported("-Wno-unused-function") // some ecmult stuff is defined but not used upstream
         .flag_if_supported("-Wno-unused-parameter") // patching out printf causes this warning
-        // The contrib code consumes libsecp256k1 as a static library on Windows.
-        .define("SECP256K1_STATIC", Some("1"))
         .define("ENABLE_MODULE_ECDH", Some("1"))
         .define("ENABLE_MODULE_SCHNORRSIG", Some("1"))
         .define("ENABLE_MODULE_EXTRAKEYS", Some("1"))
@@ -54,7 +52,6 @@ fn main() {
 
     // secp256k1
     base_config
-        .file("depend/secp256k1/contrib/lax_der_parsing.c")
         .file("depend/secp256k1/src/precomputed_ecmult_gen.c")
         .file("depend/secp256k1/src/precomputed_ecmult.c")
         .file("depend/secp256k1/src/secp256k1.c");

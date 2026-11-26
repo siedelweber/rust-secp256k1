@@ -32,7 +32,7 @@ pub const PUBNONCE_SERIALIZED_SIZE: usize = 66;
 pub const PART_SIG_SERIALIZED_SIZE: usize = 32;
 
 /// Musig parsing errors.
-#[derive(Debug, Clone, Copy, Eq, PartialEq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParseError {
     /// Parse Argument is malformed. This might occur if the point is on the secp order,
     /// or if the secp scalar is outside of group order

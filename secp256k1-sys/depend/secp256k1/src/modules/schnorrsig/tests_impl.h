@@ -778,6 +778,20 @@ static int nonce_function_failing(unsigned char *nonce32, const unsigned char *m
     return 0;
 }
 
+/* Nonce function that writes a candidate nonce but refuses to sign. */
+static int nonce_function_failing_after_write(unsigned char *nonce32, const unsigned char *msg, size_t msglen, const unsigned char *key32, const unsigned char *xonly_pk32, const unsigned char *algo, size_t algolen, void *data) {
+    (void) msg;
+    (void) msglen;
+    (void) key32;
+    (void) xonly_pk32;
+    (void) algo;
+    (void) algolen;
+    (void) data;
+
+    memset(nonce32, 0x42, 32);
+    return 0;
+}
+
 /* Nonce function that sets nonce to 0 */
 static int nonce_function_0(unsigned char *nonce32, const unsigned char *msg, size_t msglen, const unsigned char *key32, const unsigned char *xonly_pk32, const unsigned char *algo, size_t algolen, void *data) {
     (void) msg;
@@ -829,6 +843,10 @@ static void test_schnorrsig_sign_internal(void) {
     CHECK(rustsecp256k1_v0_14_schnorrsig_verify(CTX, sig, msg, sizeof(msg), &pk));
     memset(sig, 1, sizeof(sig));
     extraparams.noncefp = nonce_function_failing;
+    CHECK(rustsecp256k1_v0_14_schnorrsig_sign_custom(CTX, sig, msg, sizeof(msg), &keypair, &extraparams) == 0);
+    CHECK(rustsecp256k1_v0_14_memcmp_var(sig, zeros64, sizeof(sig)) == 0);
+    memset(sig, 0xa5, sizeof(sig));
+    extraparams.noncefp = nonce_function_failing_after_write;
     CHECK(rustsecp256k1_v0_14_schnorrsig_sign_custom(CTX, sig, msg, sizeof(msg), &keypair, &extraparams) == 0);
     CHECK(rustsecp256k1_v0_14_memcmp_var(sig, zeros64, sizeof(sig)) == 0);
     memset(&sig, 1, sizeof(sig));

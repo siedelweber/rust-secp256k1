@@ -128,6 +128,7 @@ static int rustsecp256k1_v0_14_schnorrsig_sign_internal(const rustsecp256k1_v0_1
     unsigned char nonce32[32] = { 0 };
     unsigned char pk_buf[32];
     unsigned char seckey[32];
+    unsigned char candidate[64];
     int ret = 1;
 
     VERIFY_CHECK(ctx != NULL);
@@ -169,14 +170,18 @@ static int rustsecp256k1_v0_14_schnorrsig_sign_internal(const rustsecp256k1_v0_1
         rustsecp256k1_v0_14_scalar_negate(&k, &k);
     }
     rustsecp256k1_v0_14_fe_normalize_var(&r.x);
-    rustsecp256k1_v0_14_fe_get_b32(&sig64[0], &r.x);
+    rustsecp256k1_v0_14_fe_get_b32(&candidate[0], &r.x);
 
-    rustsecp256k1_v0_14_schnorrsig_challenge(rustsecp256k1_v0_14_get_hash_context(ctx), &e, &sig64[0], msg, msglen, pk_buf);
+    rustsecp256k1_v0_14_schnorrsig_challenge(rustsecp256k1_v0_14_get_hash_context(ctx), &e, &candidate[0], msg, msglen, pk_buf);
     rustsecp256k1_v0_14_scalar_mul(&e, &e, &sk);
     rustsecp256k1_v0_14_scalar_add(&e, &e, &k);
-    rustsecp256k1_v0_14_scalar_get_b32(&sig64[32], &e);
+    rustsecp256k1_v0_14_scalar_get_b32(&candidate[32], &e);
 
-    rustsecp256k1_v0_14_memczero(sig64, 64, !ret);
+    rustsecp256k1_v0_14_memczero(candidate, 64, !ret);
+    memcpy(sig64, candidate, sizeof(candidate));
+    rustsecp256k1_v0_14_memclear_explicit(candidate, sizeof(candidate));
+    /* The signature scalar is secret if signing failed. */
+    rustsecp256k1_v0_14_scalar_clear(&e);
     rustsecp256k1_v0_14_scalar_clear(&k);
     rustsecp256k1_v0_14_scalar_clear(&sk);
     rustsecp256k1_v0_14_memclear_explicit(seckey, sizeof(seckey));

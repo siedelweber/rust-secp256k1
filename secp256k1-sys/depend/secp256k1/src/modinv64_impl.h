@@ -613,6 +613,7 @@ static void rustsecp256k1_v0_14_modinv64(rustsecp256k1_v0_14_modinv64_signed62 *
         VERIFY_CHECK(rustsecp256k1_v0_14_modinv64_mul_cmp_62(&f, 5, &modinfo->modulus, 1) <= 0); /* f <= modulus */
         VERIFY_CHECK(rustsecp256k1_v0_14_modinv64_mul_cmp_62(&g, 5, &modinfo->modulus, -1) > 0); /* g > -modulus */
         VERIFY_CHECK(rustsecp256k1_v0_14_modinv64_mul_cmp_62(&g, 5, &modinfo->modulus, 1) < 0);  /* g <  modulus */
+        rustsecp256k1_v0_14_memclear_explicit(&t, sizeof(t));
     }
 
     /* At this point sufficient iterations have been performed that g must have reached 0
@@ -631,6 +632,10 @@ static void rustsecp256k1_v0_14_modinv64(rustsecp256k1_v0_14_modinv64_signed62 *
     /* Optionally negate d, normalize to [0,modulus), and return it. */
     rustsecp256k1_v0_14_modinv64_normalize_62(&d, f.v[4], modinfo);
     *x = d;
+    rustsecp256k1_v0_14_memclear_explicit(&d, sizeof(d));
+    rustsecp256k1_v0_14_memclear_explicit(&e, sizeof(e));
+    rustsecp256k1_v0_14_memclear_explicit(&f, sizeof(f));
+    rustsecp256k1_v0_14_memclear_explicit(&g, sizeof(g));
 }
 
 /* Compute the inverse of x modulo modinfo->modulus, and replace x with it (variable time). */

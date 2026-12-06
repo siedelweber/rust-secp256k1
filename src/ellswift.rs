@@ -283,7 +283,7 @@ impl ElligatorSwift {
 #[allow(clippy::derived_hash_with_manual_eq)]
 #[derive(Copy, Clone, Hash)]
 pub struct SharedSecret([u8; 32]);
-impl_display_secret!(SharedSecret);
+impl_constant_secret_debug!(SharedSecret);
 impl_non_secure_erase!(SharedSecret, 0, [0u8; 32]);
 
 impl PartialEq for SharedSecret {
@@ -364,9 +364,9 @@ impl ffi::CPtr for ElligatorSwift {
 mod tests {
     use core::str::FromStr;
 
-    use crate::ellswift::ElligatorSwift;
     #[cfg(not(secp256k1_fuzz))]
-    use crate::ellswift::{Party, SharedSecret};
+    use crate::ellswift::Party;
+    use crate::ellswift::{ElligatorSwift, SharedSecret};
     #[cfg(not(secp256k1_fuzz))]
     use crate::SecretKey;
     use crate::{PublicKey, XOnlyPublicKey};
@@ -450,10 +450,12 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(secp256k1_fuzz))]
     fn shared_secret_debug_output() {
         let secret = SharedSecret::from_secret_bytes([0xab; 32]);
-        assert_eq!(format!("{:?}", secret), "SharedSecret(a64e2316a72b2e7e)");
+        let other = SharedSecret::from_secret_bytes([0xcd; 32]);
+        assert_ne!(secret.to_secret_bytes(), other.to_secret_bytes());
+        assert_eq!(format!("{:?}", secret), "SharedSecret(<redacted>)");
+        assert_eq!(format!("{:?}", secret), format!("{:?}", other));
     }
 
     #[test]

@@ -2188,7 +2188,7 @@ mod tests {
     }
 
     #[test]
-    fn secret_debug_hides_secret_but_distinguishes_values() {
+    fn secret_debug_is_independent_of_value() {
         use super::{Keypair, MusigSecNonce, DUMMY_KEYPAIR, MUSIG_SECNONCE_SIZE};
 
         let mut other = DUMMY_KEYPAIR;
@@ -2198,7 +2198,8 @@ mod tests {
 
         let debug = format!("{:?}", keypair);
         assert!(!debug.contains("01010101"));
-        assert_ne!(debug, format!("{:?}", other_keypair));
+        assert_eq!(debug, "Keypair(<redacted>)");
+        assert_eq!(debug, format!("{:?}", other_keypair));
 
         let mut other = [0xab; MUSIG_SECNONCE_SIZE];
         other[MUSIG_SECNONCE_SIZE - 1] ^= 1;
@@ -2207,11 +2208,8 @@ mod tests {
 
         let debug = format!("{:?}", nonce);
         assert!(!debug.contains("abababab"));
-        assert_ne!(debug, format!("{:?}", other_nonce));
-        assert_eq!(
-            debug,
-            "MusigSecNonce(aef362398b7bfe7203c4973d6a278c7c186caf5d5d88ee2ecc63e3414a254a6f)"
-        );
+        assert_eq!(debug, "MusigSecNonce(<redacted>)");
+        assert_eq!(debug, format!("{:?}", other_nonce));
     }
 
     #[cfg(not(rust_secp_no_symbol_renaming))]

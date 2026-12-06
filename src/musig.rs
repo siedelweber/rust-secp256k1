@@ -54,7 +54,7 @@ impl fmt::Display for ParseError {
 #[allow(missing_copy_implementations)]
 pub struct SessionSecretRand([u8; 32]);
 impl_non_secure_erase!(SessionSecretRand, 0, [0u8; 32]);
-impl_display_secret!(SessionSecretRand);
+impl_constant_secret_debug!(SessionSecretRand);
 
 impl SessionSecretRand {
     /// Generates a random session secret using the system random number generator.
@@ -1695,10 +1695,39 @@ mod tests {
     fn session_secret_rand_debug_output() {
         let sk = SecretKey::from_secret_bytes([0x11u8; 32]).unwrap();
         let mixed = SessionSecretRand::assume_unique_per_nonce_gen([42u8; 32], &sk);
-        assert_eq!(format!("{:?}", mixed), "SessionSecretRand(e1edfdd95b263a52)");
+        assert_eq!(format!("{:?}", mixed), "SessionSecretRand(<redacted>)");
 
         let uniform = SessionSecretRand::assume_uniformly_random([42u8; 32]);
-        assert_eq!(format!("{:?}", uniform), "SessionSecretRand(3e4c6e5318769b4a)");
+        assert_eq!(format!("{:?}", uniform), "SessionSecretRand(<redacted>)");
+        assert_ne!(mixed.to_secret_bytes(), uniform.to_secret_bytes());
+        assert_eq!(format!("{:?}", mixed), format!("{:?}", uniform));
+    }
+
+    #[test]
+    #[cfg(not(secp256k1_fuzz))]
+    fn secret_nonce_debug_is_independent_of_value() {
+        let key = SecretKey::from_secret_bytes([1; 32]).unwrap();
+        let public = crate::PublicKey::from_secret_key(&key);
+        let (first, first_public) = new_nonce_pair(
+            SessionSecretRand::assume_uniformly_random([1; 32]),
+            None,
+            None,
+            public,
+            None,
+            None,
+        );
+        let (second, second_public) = new_nonce_pair(
+            SessionSecretRand::assume_uniformly_random([2; 32]),
+            None,
+            None,
+            public,
+            None,
+            None,
+        );
+        assert_ne!(first_public, second_public);
+        // The derived wrapper Debug delegates to the raw nonce's constant Debug.
+        assert_eq!(format!("{:?}", first), "SecretNonce(MusigSecNonce(<redacted>))");
+        assert_eq!(format!("{:?}", first), format!("{:?}", second));
     }
 
     #[test]

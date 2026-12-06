@@ -57,7 +57,7 @@ mod encapsulate {
     #[derive(Copy, Clone, Hash)]
     pub struct SecretKey([u8; SECRET_KEY_SIZE]);
     // FIXME these two macro call should be moved outside of the encapsulate module
-    impl_display_secret!(SecretKey);
+    impl_constant_secret_debug!(SecretKey);
     impl_non_secure_erase!(SecretKey, 0, [1u8; SECRET_KEY_SIZE]);
 
     impl SecretKey {

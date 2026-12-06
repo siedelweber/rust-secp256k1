@@ -297,6 +297,7 @@ fn sign_ecdsa_with_noncedata_pointer(
             Some(arr) => arr.as_c_ptr().cast::<ffi::types::c_void>(),
             None => ptr::null(),
         };
+        let mut seed = sk.to_secret_bytes();
         // We can assume the return value because it's not possible to construct
         // an invalid signature from a valid `Message` and `SecretKey`
         let res = crate::with_global_context(
@@ -310,8 +311,10 @@ fn sign_ecdsa_with_noncedata_pointer(
                     noncedata_ptr,
                 )
             },
-            &sk.to_secret_bytes(),
+            &seed,
         );
+
+        secp256k1_sys::non_secure_erase_impl(&mut seed, [0u8; 32]);
 
         assert_eq!(res, 1);
 
@@ -356,6 +359,7 @@ fn sign_grind_with_check(
     loop {
         unsafe {
             let mut ret = ffi::Signature::new();
+            let mut seed = sk.to_secret_bytes();
             // We can assume the return value because it's not possible to construct
             // an invalid signature from a valid `Message` and `SecretKey`
             let res = crate::with_global_context(
@@ -369,8 +373,9 @@ fn sign_grind_with_check(
                         entropy_p,
                     )
                 },
-                &sk.to_secret_bytes(),
+                &seed,
             );
+            secp256k1_sys::non_secure_erase_impl(&mut seed, [0u8; 32]);
             assert_eq!(res, 1);
 
             if check(&ret) {

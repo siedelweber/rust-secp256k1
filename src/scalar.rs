@@ -392,6 +392,6 @@ mod tests {
     #[test]
     fn non_zero_scalar_from_secret_key() {
         let sk = crate::SecretKey::test_random();
-        assert_eq!(NonZeroScalar::from(sk).to_be_bytes(), sk.to_secret_bytes());
+        assert_eq!(NonZeroScalar::from(sk.clone()).to_be_bytes(), sk.to_secret_bytes());
     }
 }

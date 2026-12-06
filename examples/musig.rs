@@ -41,7 +41,7 @@ fn main() -> Result<(), getrandom::Error> {
     let nonce_pair1 = new_nonce_pair(
         musig_session_sec_rand1,
         Some(&musig_key_agg_cache),
-        Some(seckey1),
+        Some(seckey1.clone()),
         pubkey1,
         Some(msg),
         None,
@@ -52,7 +52,7 @@ fn main() -> Result<(), getrandom::Error> {
     let nonce_pair2 = new_nonce_pair(
         musig_session_sec_rand2,
         Some(&musig_key_agg_cache),
-        Some(seckey2),
+        Some(seckey2.clone()),
         pubkey2,
         Some(msg),
         None,

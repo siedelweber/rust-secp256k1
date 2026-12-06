@@ -11,7 +11,12 @@ use serde::de;
 pub fn serialize_hex_32<S: serde::Serializer>(bytes: &[u8; 32], s: S) -> Result<S::Ok, S::Error> {
     let mut buf = BufEncoder::<64>::new(hex::Case::Lower);
     buf.put_bytes(bytes);
-    s.serialize_str(buf.as_str())
+    let result = s.serialize_str(buf.as_str());
+    // Fill the replacement buffer: an empty encoder leaves its storage uninitialized.
+    let mut cleared = BufEncoder::<64>::new(hex::Case::Lower);
+    cleared.put_bytes([0u8; 32]);
+    secp256k1_sys::non_secure_erase_impl(&mut buf, cleared);
+    result
 }
 
 /// A serde visitor that works for `T`s implementing `FromStr`.
@@ -74,7 +79,7 @@ where
 }
 
 macro_rules! impl_tuple_visitor {
-    ($thing:ident, $len:expr) => {
+    ($thing:ident, $len:expr, $secret:expr) => {
         pub(crate) struct $thing<F> {
             expectation: &'static str,
             parse_fn: F,
@@ -107,21 +112,27 @@ macro_rules! impl_tuple_visitor {
             {
                 let mut bytes = [0u8; $len];
 
-                for (i, byte) in bytes.iter_mut().enumerate() {
-                    if let Some(value) = seq.next_element()? {
-                        *byte = value;
-                    } else {
-                        return Err(de::Error::invalid_length(i, &self));
+                let result = (|| {
+                    for (i, byte) in bytes.iter_mut().enumerate() {
+                        if let Some(value) = seq.next_element()? {
+                            *byte = value;
+                        } else {
+                            return Err(de::Error::invalid_length(i, &self));
+                        }
                     }
+                    if seq.next_element::<de::IgnoredAny>()?.is_some() {
+                        return Err(de::Error::invalid_length($len + 1, &self));
+                    }
+                    (self.parse_fn)(bytes).map_err(de::Error::custom)
+                })();
+                if $secret {
+                    secp256k1_sys::non_secure_erase_impl(&mut bytes, [0u8; $len]);
                 }
-                if seq.next_element::<de::IgnoredAny>()?.is_some() {
-                    return Err(de::Error::invalid_length($len + 1, &self));
-                }
-                (self.parse_fn)(bytes).map_err(de::Error::custom)
+                result
             }
         }
     };
 }
 
-impl_tuple_visitor!(Tuple32Visitor, 32);
-impl_tuple_visitor!(Tuple33Visitor, 33);
+impl_tuple_visitor!(Tuple32Visitor, 32, true);
+impl_tuple_visitor!(Tuple33Visitor, 33, false);

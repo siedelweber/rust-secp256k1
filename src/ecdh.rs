@@ -28,12 +28,14 @@ const SHARED_SECRET_SIZE: usize = constants::SECRET_KEY_SIZE;
 /// assert_eq!(sec1, sec2);
 /// # }
 // ```
-// The derived `Hash` hashes the same bytes that the manual constant-time `PartialEq` compares.
-#[allow(clippy::derived_hash_with_manual_eq)]
-#[derive(Copy, Clone, Hash)]
+#[derive(Clone)]
 pub struct SharedSecret([u8; SHARED_SECRET_SIZE]);
 impl_constant_secret_debug!(SharedSecret);
 impl_non_secure_erase!(SharedSecret, 0, [0u8; SHARED_SECRET_SIZE]);
+
+impl Drop for SharedSecret {
+    fn drop(&mut self) { self.non_secure_erase(); }
+}
 
 impl PartialEq for SharedSecret {
     /// This implementation is designed to be constant time to help prevent side channel attacks.
@@ -59,7 +61,9 @@ impl SharedSecret {
             )
         };
         debug_assert_eq!(res, 1);
-        SharedSecret(buf)
+        let secret = SharedSecret(buf);
+        secp256k1_sys::non_secure_erase_impl(&mut buf, [0u8; SHARED_SECRET_SIZE]);
+        secret
     }
 
     /// Returns the shared secret as a byte value.
@@ -78,12 +82,18 @@ impl SharedSecret {
     /// Creates a shared secret from `bytes` array.
     #[deprecated(since = "0.33.0", note = "Use `from_secret_bytes` instead.")]
     #[inline]
-    pub fn from_bytes(bytes: [u8; SHARED_SECRET_SIZE]) -> SharedSecret { SharedSecret(bytes) }
+    pub fn from_bytes(mut bytes: [u8; SHARED_SECRET_SIZE]) -> SharedSecret {
+        let secret = SharedSecret::from_secret_bytes(bytes);
+        secp256k1_sys::non_secure_erase_impl(&mut bytes, [0u8; SHARED_SECRET_SIZE]);
+        secret
+    }
 
     /// Creates a shared secret from `bytes` array.
     #[inline]
-    pub fn from_secret_bytes(bytes: [u8; SHARED_SECRET_SIZE]) -> SharedSecret {
-        SharedSecret(bytes)
+    pub fn from_secret_bytes(mut bytes: [u8; SHARED_SECRET_SIZE]) -> SharedSecret {
+        let secret = SharedSecret(bytes);
+        secp256k1_sys::non_secure_erase_impl(&mut bytes, [0u8; SHARED_SECRET_SIZE]);
+        secret
     }
 
     /// Creates a shared secret from `bytes` slice.
@@ -94,7 +104,9 @@ impl SharedSecret {
             SHARED_SECRET_SIZE => {
                 let mut ret = [0u8; SHARED_SECRET_SIZE];
                 ret[..].copy_from_slice(bytes);
-                Ok(SharedSecret(ret))
+                let secret = SharedSecret(ret);
+                secp256k1_sys::non_secure_erase_impl(&mut ret, [0u8; SHARED_SECRET_SIZE]);
+                Ok(secret)
             }
             _ => Err(Error::InvalidSharedSecret),
         }
@@ -104,9 +116,10 @@ impl SharedSecret {
 impl str::FromStr for SharedSecret {
     type Err = Error;
     fn from_str(s: &str) -> Result<SharedSecret, Error> {
-        hex::decode_to_array(s)
-            .map_err(|_| Error::InvalidSharedSecret)
-            .map(SharedSecret::from_secret_bytes)
+        let mut bytes = hex::decode_to_array(s).map_err(|_| Error::InvalidSharedSecret)?;
+        let secret = SharedSecret::from_secret_bytes(bytes);
+        secp256k1_sys::non_secure_erase_impl(&mut bytes, [0u8; SHARED_SECRET_SIZE]);
+        Ok(secret)
     }
 }
 
@@ -256,12 +269,12 @@ mod tests {
 
         let secret = SharedSecret::from_secret_bytes(BYTES);
 
-        assert_tokens(&secret.compact(), &[Token::BorrowedBytes(&BYTES[..])]);
-        assert_tokens(&secret.compact(), &[Token::Bytes(&BYTES)]);
-        assert_tokens(&secret.compact(), &[Token::ByteBuf(&BYTES)]);
+        assert_tokens(&secret.clone().compact(), &[Token::BorrowedBytes(&BYTES[..])]);
+        assert_tokens(&secret.clone().compact(), &[Token::Bytes(&BYTES)]);
+        assert_tokens(&secret.clone().compact(), &[Token::ByteBuf(&BYTES)]);
 
-        assert_tokens(&secret.readable(), &[Token::BorrowedStr(STR)]);
-        assert_tokens(&secret.readable(), &[Token::Str(STR)]);
+        assert_tokens(&secret.clone().readable(), &[Token::BorrowedStr(STR)]);
+        assert_tokens(&secret.clone().readable(), &[Token::Str(STR)]);
         assert_tokens(&secret.readable(), &[Token::String(STR)]);
     }
 }

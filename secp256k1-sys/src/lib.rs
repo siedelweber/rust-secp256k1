@@ -1483,6 +1483,10 @@ impl_raw_debug!(MusigKeyAggCache);
 pub struct MusigSecNonce([c_uchar; MUSIG_SECNONCE_SIZE]);
 impl_secret_debug!(MusigSecNonce);
 
+impl Drop for MusigSecNonce {
+    fn drop(&mut self) { self.non_secure_erase(); }
+}
+
 impl MusigSecNonce {
     /// Creates a new [`MusigSecNonce`] from a 132 byte array.
     ///
@@ -1493,8 +1497,10 @@ impl MusigSecNonce {
     /// nonce from the linked libsecp256k1 version. It is thus strongly recommended to only call
     /// this constructor with unmodified output from [`MusigSecNonce::dangerous_into_bytes`],
     /// produced by the same libsecp256k1 version on the same platform.
-    pub unsafe fn dangerous_from_bytes(bytes: [c_uchar; MUSIG_SECNONCE_SIZE]) -> Self {
-        MusigSecNonce(bytes)
+    pub unsafe fn dangerous_from_bytes(mut bytes: [c_uchar; MUSIG_SECNONCE_SIZE]) -> Self {
+        let nonce = MusigSecNonce(bytes);
+        non_secure_erase_impl(&mut bytes, [0u8; MUSIG_SECNONCE_SIZE]);
+        nonce
     }
 
     pub fn dangerous_into_bytes(self) -> [c_uchar; MUSIG_SECNONCE_SIZE] { self.0 }

@@ -65,6 +65,7 @@ where
     ptr::copy_nonoverlapping(ell_b64, ell_b64_array.as_mut_c_ptr(), 64);
     // Call the hash function that was passed in through the `data` pointer
     let secret = callback(x32_array, ell_a64_array, ell_b64_array);
+    secp256k1_sys::non_secure_erase_impl(&mut x32_array, [0u8; 32]);
     // Copy the output from a [SharedSecret] into the output pointer
     ptr::copy_nonoverlapping(secret.0.as_ptr(), output, secret.0.len());
     // Always returns 1
@@ -118,6 +119,7 @@ impl ElligatorSwift {
     pub fn from_seckey(sk: SecretKey, aux_rand: Option<[u8; 32]>) -> ElligatorSwift {
         let mut es_out = [0u8; constants::ELLSWIFT_ENCODING_SIZE];
         let aux_rand_ptr = aux_rand.as_c_ptr();
+        let mut seed = sk.to_secret_bytes();
         unsafe {
             let ret = crate::with_global_context(
                 |secp: &Secp256k1<crate::AllPreallocated>| {
@@ -128,8 +130,9 @@ impl ElligatorSwift {
                         aux_rand_ptr,
                     )
                 },
-                &sk.to_secret_bytes(),
+                &seed,
             );
+            secp256k1_sys::non_secure_erase_impl(&mut seed, [0u8; 32]);
             debug_assert_eq!(ret, 1);
         }
         ElligatorSwift(ffi::ElligatorSwift::from_array(es_out))
@@ -177,8 +180,8 @@ impl ElligatorSwift {
     /// let alice_sk = SecretKey::from_str("e714e76bdd67ad9f495683c37934148f4efc25ce3f01652c8a906498339e1f3a").unwrap();
     /// let bob_sk = SecretKey::from_str("b6c4b0e2f8c4359caf356a618cd1649d18790a1d67f7c2d1e4760e04c785db4f").unwrap();
     ///
-    /// let alice_es = ElligatorSwift::from_seckey(alice_sk, None);
-    /// let bob_es = ElligatorSwift::from_seckey(bob_sk, None);
+    /// let alice_es = ElligatorSwift::from_seckey(alice_sk.clone(), None);
+    /// let bob_es = ElligatorSwift::from_seckey(bob_sk.clone(), None);
     ///
     /// let alice_shared_secret = ElligatorSwift::shared_secret(alice_es, bob_es, alice_sk, Party::Initiator);
     /// let bob_shared_secret = ElligatorSwift::shared_secret(alice_es, bob_es, bob_sk, Party::Responder);
@@ -205,7 +208,9 @@ impl ElligatorSwift {
             );
             debug_assert_eq!(ret, 1);
         }
-        SharedSecret(shared_secret)
+        let secret = SharedSecret(shared_secret);
+        secp256k1_sys::non_secure_erase_impl(&mut shared_secret, [0u8; 32]);
+        secret
     }
 
     /// Computes a shared secret, just like [`Self::shared_secret`], but with a custom hash function
@@ -242,7 +247,9 @@ impl ElligatorSwift {
             );
             debug_assert_eq!(ret, 1);
         }
-        SharedSecret(shared_secret)
+        let secret = SharedSecret(shared_secret);
+        secp256k1_sys::non_secure_erase_impl(&mut shared_secret, [0u8; 32]);
+        secret
     }
 
     /// Encodes a public key into an [`ElligatorSwift`] encoding
@@ -279,12 +286,14 @@ impl ElligatorSwift {
 /// The result of [`ElligatorSwift::shared_secret`], which is a shared secret
 /// computed from the x-only ECDH using both parties' public keys ([`ElligatorSwift`] encoded) and our own
 /// private key.
-// The derived `Hash` hashes the same bytes that the manual constant-time `PartialEq` compares.
-#[allow(clippy::derived_hash_with_manual_eq)]
-#[derive(Copy, Clone, Hash)]
+#[derive(Clone)]
 pub struct SharedSecret([u8; 32]);
 impl_constant_secret_debug!(SharedSecret);
 impl_non_secure_erase!(SharedSecret, 0, [0u8; 32]);
+
+impl Drop for SharedSecret {
+    fn drop(&mut self) { self.non_secure_erase(); }
+}
 
 impl PartialEq for SharedSecret {
     /// This implementation is designed to be constant time to help prevent side channel attacks.
@@ -302,7 +311,7 @@ impl SharedSecret {
     pub const fn from_secret_bytes(bytes: [u8; 32]) -> Self { Self(bytes) }
 
     /// Returns the secret bytes as an array.
-    pub const fn to_secret_bytes(self) -> [u8; 32] { self.0 }
+    pub const fn to_secret_bytes(&self) -> [u8; 32] { self.0 }
 
     /// Returns the secret bytes as a reference to an array.
     pub const fn as_secret_bytes(&self) -> &[u8; 32] { &self.0 }

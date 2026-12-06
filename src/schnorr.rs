@@ -109,6 +109,8 @@ fn sign_helper(msg: &[u8], keypair: &Keypair, nonce_data: *const ffi::types::c_u
         let mut sig = [0u8; constants::SCHNORR_SIGNATURE_SIZE];
         let extra = SchnorrSigExtraParams::new(None, nonce_data.cast());
 
+        let mut seed = keypair.to_secret_bytes();
+
         let res = crate::with_global_context(
             |secp: &Secp256k1<crate::AllPreallocated>| {
                 ffi::secp256k1_schnorrsig_sign_custom(
@@ -120,8 +122,9 @@ fn sign_helper(msg: &[u8], keypair: &Keypair, nonce_data: *const ffi::types::c_u
                     &extra,
                 )
             },
-            &keypair.to_secret_bytes(),
+            &seed,
         );
+        secp256k1_sys::non_secure_erase_impl(&mut seed, [0u8; 32]);
         assert_eq!(res, 1);
 
         Signature(sig)

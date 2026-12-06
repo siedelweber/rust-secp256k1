@@ -96,14 +96,16 @@ impl PublicKey {
     pub fn from_secret_key(sk: &SecretKey) -> PublicKey {
         unsafe {
             let mut pk = ffi::PublicKey::new();
+            let mut seed = sk.to_secret_bytes();
             // We can assume the return value because it's not possible to construct
             // an invalid `SecretKey` without transmute trickery or something.
             let res = crate::with_global_context(
                 |secp: &Secp256k1<crate::AllPreallocated>| {
                     ffi::secp256k1_ec_pubkey_create(secp.ctx.as_ptr(), &mut pk, sk.as_c_ptr())
                 },
-                &sk.to_secret_bytes(),
+                &seed,
             );
+            secp256k1_sys::non_secure_erase_impl(&mut seed, [0u8; 32]);
             debug_assert_eq!(res, 1);
             PublicKey(pk)
         }
@@ -479,7 +481,7 @@ impl<'de> serde::Deserialize<'de> for PublicKey {
 /// ```
 /// [`bincode`]: https://docs.rs/bincode
 /// [`cbor`]: https://docs.rs/cbor
-#[derive(Copy, Clone, PartialOrd, Ord, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialOrd, Ord, PartialEq, Eq, Hash)]
 pub struct Keypair(ffi::Keypair);
 impl_fast_comparisons!(Keypair);
 
@@ -494,15 +496,19 @@ impl Keypair {
     pub fn from_secret_key(sk: &SecretKey) -> Keypair {
         unsafe {
             let mut kp = ffi::Keypair::new();
+            let mut seed = sk.to_secret_bytes();
             let res = crate::with_global_context(
                 |secp: &Secp256k1<crate::AllPreallocated>| {
                     ffi::secp256k1_keypair_create(secp.ctx.as_ptr(), &mut kp, sk.as_c_ptr())
                 },
-                &sk.to_secret_bytes(),
+                &seed,
             );
+            secp256k1_sys::non_secure_erase_impl(&mut seed, [0u8; 32]);
 
             if res == 1 {
-                Keypair(kp)
+                let keypair = Keypair(kp);
+                kp.non_secure_erase();
+                keypair
             } else {
                 panic!("the provided secret key is invalid: it is corrupted or was not produced by Secp256k1 library")
             }
@@ -545,7 +551,10 @@ impl Keypair {
         let mut data = [0u8; constants::KEY_PAIR_SIZE];
         data[..constants::SECRET_KEY_SIZE].copy_from_slice(sk.as_secret_bytes());
         data[constants::SECRET_KEY_SIZE..].copy_from_slice(&pk.0.underlying_bytes());
-        let kp = Keypair(ffi::Keypair::from_array_unchecked(data));
+        let mut raw = ffi::Keypair::from_array_unchecked(data);
+        let kp = Keypair(raw);
+        raw.non_secure_erase();
+        secp256k1_sys::non_secure_erase_impl(&mut data, [0u8; constants::KEY_PAIR_SIZE]);
 
         // The underlying ffi::Keypair is a blob that holds a secret key and public key pair.
         // Unfortunately, the layout is not guaranteed, nor does libsecp256k1 provide "from parts"
@@ -574,7 +583,11 @@ impl Keypair {
     #[inline]
     pub fn from_seckey_slice(data: &[u8]) -> Result<Keypair, Error> {
         match <[u8; constants::SECRET_KEY_SIZE]>::try_from(data) {
-            Ok(data) => Self::from_secret_bytes(data).map_err(|_| Error::InvalidSecretKey),
+            Ok(mut data) => {
+                let result = Self::from_secret_bytes(data).map_err(|_| Error::InvalidSecretKey);
+                secp256k1_sys::non_secure_erase_impl(&mut data, [0u8; constants::SECRET_KEY_SIZE]);
+                result
+            }
             Err(_) => Err(Error::InvalidSecretKey),
         }
     }
@@ -587,9 +600,11 @@ impl Keypair {
     #[deprecated(since = "0.33.0", note = "Use `from_secret_bytes` instead.")]
     #[inline]
     pub fn from_seckey_byte_array(
-        data: [u8; constants::SECRET_KEY_SIZE],
+        mut data: [u8; constants::SECRET_KEY_SIZE],
     ) -> Result<Keypair, Error> {
-        Self::from_secret_bytes(data).map_err(|_| Error::InvalidSecretKey)
+        let result = Self::from_secret_bytes(data).map_err(|_| Error::InvalidSecretKey);
+        secp256k1_sys::non_secure_erase_impl(&mut data, [0u8; constants::SECRET_KEY_SIZE]);
+        result
     }
 
     /// Creates a [`Keypair`] directly from a secret key byte array.
@@ -604,20 +619,24 @@ impl Keypair {
     /// [`InvalidSecretKeyError`] if the encoded number is an invalid scalar.
     #[inline]
     pub fn from_secret_bytes(
-        data: [u8; constants::SECRET_KEY_SIZE],
+        mut data: [u8; constants::SECRET_KEY_SIZE],
     ) -> Result<Keypair, InvalidSecretKeyError> {
-        unsafe {
+        let result = unsafe {
             let mut kp = ffi::Keypair::new();
             if crate::with_raw_global_context(
                 |ctx| ffi::secp256k1_keypair_create(ctx.as_ptr(), &mut kp, data.as_c_ptr()),
                 &data,
             ) == 1
             {
-                Ok(Keypair(kp))
+                let keypair = Keypair(kp);
+                kp.non_secure_erase();
+                Ok(keypair)
             } else {
                 Err(InvalidSecretKeyError)
             }
-        }
+        };
+        secp256k1_sys::non_secure_erase_impl(&mut data, [0u8; constants::SECRET_KEY_SIZE]);
+        result
     }
 
     /// Creates a [`Keypair`] directly from a secret key string.
@@ -693,10 +712,14 @@ impl Keypair {
                     break;
                 }
 
+                secp256k1_sys::non_secure_erase_impl(&mut data, [0u8; 32]);
                 data = crate::random_32_bytes(rng);
             }
 
-            Keypair(keypair)
+            secp256k1_sys::non_secure_erase_impl(&mut data, [0u8; 32]);
+            let owned = Keypair(keypair);
+            keypair.non_secure_erase();
+            owned
         }
     }
 
@@ -816,6 +839,10 @@ impl fmt::Debug for Keypair {
     }
 }
 
+impl Drop for Keypair {
+    fn drop(&mut self) { self.non_secure_erase(); }
+}
+
 impl From<Keypair> for SecretKey {
     #[inline]
     fn from(pair: Keypair) -> Self { SecretKey::from_keypair(&pair) }
@@ -840,8 +867,10 @@ impl str::FromStr for Keypair {
     type Err = FromHexError<InvalidSecretKeyError>;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let bytes = hex::decode_to_array(s).map_err(FromHexError::from_decode_err)?;
-        Keypair::from_secret_bytes(bytes).map_err(FromHexError::invalid)
+        let mut bytes = hex::decode_to_array(s).map_err(FromHexError::from_decode_err)?;
+        let result = Keypair::from_secret_bytes(bytes).map_err(FromHexError::invalid);
+        secp256k1_sys::non_secure_erase_impl(&mut bytes, [0u8; constants::SECRET_KEY_SIZE]);
+        result
     }
 }
 
@@ -849,13 +878,21 @@ impl str::FromStr for Keypair {
 impl serde::Serialize for Keypair {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         if s.is_human_readable() {
-            crate::serde_util::serialize_hex_32(&self.to_secret_bytes(), s)
+            let mut bytes = self.to_secret_bytes();
+            let result = crate::serde_util::serialize_hex_32(&bytes, s);
+            secp256k1_sys::non_secure_erase_impl(&mut bytes, [0u8; constants::SECRET_KEY_SIZE]);
+            result
         } else {
             let mut tuple = s.serialize_tuple(constants::SECRET_KEY_SIZE)?;
-            for byte in self.to_secret_bytes() {
-                tuple.serialize_element(&byte)?;
-            }
-            tuple.end()
+            let mut bytes = self.to_secret_bytes();
+            let result = (|| {
+                for byte in &bytes {
+                    tuple.serialize_element(byte)?;
+                }
+                tuple.end()
+            })();
+            secp256k1_sys::non_secure_erase_impl(&mut bytes, [0u8; constants::SECRET_KEY_SIZE]);
+            result
         }
     }
 }
@@ -1476,6 +1513,42 @@ mod test {
     use crate::{constants, NonZeroScalar, Scalar};
 
     #[test]
+    fn secret_owners_are_not_copy() {
+        // A type with Drop cannot implement Copy (E0184).
+        #[allow(drop_bounds)]
+        fn requires_drop<T: Drop>() {}
+
+        requires_drop::<SecretKey>();
+        requires_drop::<Keypair>();
+        requires_drop::<crate::ecdh::SharedSecret>();
+        requires_drop::<crate::ellswift::SharedSecret>();
+    }
+
+    #[test]
+    #[cfg(not(secp256k1_fuzz))]
+    fn borrowed_secret_tweak_preserves_inputs() {
+        let mut one = [0u8; 32];
+        one[31] = 1;
+        let mut two = [0u8; 32];
+        two[31] = 2;
+        let left = SecretKey::from_secret_bytes(one).unwrap();
+        let right = SecretKey::from_secret_bytes(two).unwrap();
+        let result = left.add_secret_tweak(&right).unwrap();
+        let mut three = [0u8; 32];
+        three[31] = 3;
+        assert_eq!(result.to_secret_bytes(), three);
+        assert_eq!(left.to_secret_bytes(), one);
+        assert_eq!(right.to_secret_bytes(), two);
+
+        let mut negative_one = constants::CURVE_ORDER;
+        negative_one[31] -= 1;
+        let inverse = SecretKey::from_secret_bytes(negative_one).unwrap();
+        assert_eq!(left.add_secret_tweak(&inverse), Err(Error::InvalidTweak));
+        assert_eq!(left.to_secret_bytes(), one);
+        assert_eq!(inverse.to_secret_bytes(), negative_one);
+    }
+
+    #[test]
     fn pubkey_from_slice() {
         assert_eq!(
             PublicKey::from_slice(&[]),
@@ -1579,7 +1652,7 @@ mod test {
     fn erased_keypair_is_valid() {
         let kp = Keypair::from_secret_bytes([1u8; constants::SECRET_KEY_SIZE])
             .expect("valid secret key");
-        let mut kp2 = kp;
+        let mut kp2 = kp.clone();
         kp2.non_secure_erase();
         assert!(kp.eq_fast_unstable(&kp2));
     }
@@ -1840,7 +1913,7 @@ mod test {
         // TODO: This would be better tested with a _lot_ of different tweaks.
         let tweak = Scalar::test_random();
 
-        let tweaked_sk = sk.add_tweak(&tweak).unwrap();
+        let tweaked_sk = sk.clone().add_tweak(&tweak).unwrap();
         assert_ne!(sk, tweaked_sk); // Make sure we did something.
         let tweaked_pk = pk.add_exp_tweak(&tweak).unwrap();
         assert_ne!(pk, tweaked_pk);
@@ -1854,7 +1927,7 @@ mod test {
 
         let tweak = Scalar::ZERO;
 
-        let tweaked_sk = sk.add_tweak(&tweak).unwrap();
+        let tweaked_sk = sk.clone().add_tweak(&tweak).unwrap();
         assert_eq!(sk, tweaked_sk); // Tweak by zero does nothing.
         let tweaked_pk = pk.add_exp_tweak(&tweak).unwrap();
         assert_eq!(pk, tweaked_pk);
@@ -1868,7 +1941,7 @@ mod test {
         for _ in 0..10 {
             let tweak = NonZeroScalar::test_random();
 
-            let tweaked_sk = sk.mul_tweak(&tweak);
+            let tweaked_sk = sk.clone().mul_tweak(&tweak);
             assert_ne!(sk, tweaked_sk); // Make sure we did something.
             let tweaked_pk = pk.mul_tweak(&tweak);
             assert_ne!(pk, tweaked_pk);
@@ -1881,7 +1954,7 @@ mod test {
         let (sk, pk) = crate::test_random_keypair();
 
         let tweak = NonZeroScalar::ONE;
-        assert_eq!(sk.mul_tweak(&tweak), sk); // Tweak by one does nothing.
+        assert_eq!(sk.clone().mul_tweak(&tweak), sk); // Tweak by one does nothing.
         assert_eq!(pk.mul_tweak(&tweak), pk);
     }
 
@@ -1891,7 +1964,7 @@ mod test {
 
         // `MAX` is `-1` modulo the curve order.
         let tweak = NonZeroScalar::MAX;
-        assert_eq!(sk.mul_tweak(&tweak), sk.negate());
+        assert_eq!(sk.clone().mul_tweak(&tweak), sk.negate());
         assert_eq!(pk.mul_tweak(&tweak), pk.negate());
     }
 
@@ -1901,7 +1974,7 @@ mod test {
 
         assert_eq!(PublicKey::from_secret_key(&sk), pk); // Sanity check.
 
-        let neg = sk.negate();
+        let neg = sk.clone().negate();
         assert_ne!(sk, neg);
         let back_sk = neg.negate();
         assert_eq!(sk, back_sk);
@@ -2071,7 +2144,7 @@ mod test {
         let pk = PublicKey::from_slice(&PK_BYTES).expect("pk");
 
         #[rustfmt::skip]
-        assert_tokens(&sk.compact(), &[
+        assert_tokens(&sk.clone().compact(), &[
             Token::Tuple{ len: 32 },
             Token::U8(1), Token::U8(1), Token::U8(1), Token::U8(1), Token::U8(1), Token::U8(1), Token::U8(1), Token::U8(1),
             Token::U8(0), Token::U8(1), Token::U8(2), Token::U8(3), Token::U8(4), Token::U8(5), Token::U8(6), Token::U8(7),
@@ -2080,8 +2153,8 @@ mod test {
             Token::TupleEnd
         ]);
 
-        assert_tokens(&sk.readable(), &[Token::BorrowedStr(SK_STR)]);
-        assert_tokens(&sk.readable(), &[Token::Str(SK_STR)]);
+        assert_tokens(&sk.clone().readable(), &[Token::BorrowedStr(SK_STR)]);
+        assert_tokens(&sk.clone().readable(), &[Token::Str(SK_STR)]);
         assert_tokens(&sk.readable(), &[Token::String(SK_STR)]);
 
         #[rustfmt::skip]
@@ -2158,7 +2231,7 @@ mod test {
 
         let sk = Keypair::from_secret_bytes(SK_BYTES).unwrap();
         #[rustfmt::skip]
-        assert_tokens(&sk.compact(), &[
+        assert_tokens(&sk.clone().compact(), &[
             Token::Tuple{ len: 32 },
             Token::U8(1), Token::U8(1), Token::U8(1), Token::U8(1), Token::U8(1), Token::U8(1), Token::U8(1), Token::U8(1),
             Token::U8(0), Token::U8(1), Token::U8(2), Token::U8(3), Token::U8(4), Token::U8(5), Token::U8(6), Token::U8(7),
@@ -2167,8 +2240,8 @@ mod test {
             Token::TupleEnd
         ]);
 
-        assert_tokens(&sk.readable(), &[Token::BorrowedStr(SK_STR)]);
-        assert_tokens(&sk.readable(), &[Token::Str(SK_STR)]);
+        assert_tokens(&sk.clone().readable(), &[Token::BorrowedStr(SK_STR)]);
+        assert_tokens(&sk.clone().readable(), &[Token::Str(SK_STR)]);
         assert_tokens(&sk.readable(), &[Token::String(SK_STR)]);
     }
 
@@ -2454,7 +2527,7 @@ mod test {
         let sec_key_str = "4242424242424242424242424242424242424242424242424242424242424242";
         let keypair = Keypair::from_str(sec_key_str).unwrap();
 
-        serde_test::assert_tokens(&keypair.readable(), &[Token::String(sec_key_str)]);
+        serde_test::assert_tokens(&keypair.clone().readable(), &[Token::String(sec_key_str)]);
 
         let sec_key_bytes = keypair.secret_key().to_secret_bytes();
         let tokens = std::iter::once(Token::Tuple { len: 32 })

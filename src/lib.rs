@@ -123,7 +123,7 @@
 //! * `getrandom` - generate random secret values using the system random number generator.
 //! * `rand` - use `rand` library to provide random generator (e.g. to generate keys).
 //! * `recovery` - enable functions that can compute the public key from signature.
-//! * `lowmemory` - optimize the library for low-memory environments.
+//! * `lowmemory` - optimize the library for low-memory environments. Highly recommended for Wasm.
 //! * `serde` - implements serialization and deserialization for types in this crate using `serde`.
 //!   **Important**: `serde` encoding is **not** the same as consensus encoding!
 //!

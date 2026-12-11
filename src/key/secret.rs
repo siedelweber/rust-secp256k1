@@ -52,13 +52,15 @@ mod encapsulate {
     /// [`bincode`]: https://docs.rs/bincode
     /// [`cbor`]: https://docs.rs/cbor
     /// [cryptographically secure pseudorandom number generator]: https://en.wikipedia.org/wiki/Cryptographically_secure_pseudorandom_number_generator
-    // The derived `Hash` hashes the same bytes that the manual constant-time `PartialEq` compares.
-    #[allow(clippy::derived_hash_with_manual_eq)]
-    #[derive(Copy, Clone, Hash)]
+    #[derive(Clone)]
     pub struct SecretKey([u8; SECRET_KEY_SIZE]);
     // FIXME these two macro call should be moved outside of the encapsulate module
     impl_constant_secret_debug!(SecretKey);
     impl_non_secure_erase!(SecretKey, 0, [1u8; SECRET_KEY_SIZE]);
+
+    impl Drop for SecretKey {
+        fn drop(&mut self) { self.non_secure_erase(); }
+    }
 
     impl SecretKey {
         /// Returns the secret key as a byte value.
@@ -95,16 +97,14 @@ mod encapsulate {
         /// ```
         #[inline]
         pub fn from_secret_bytes(
-            data: [u8; SECRET_KEY_SIZE],
+            mut data: [u8; SECRET_KEY_SIZE],
         ) -> Result<SecretKey, InvalidSecretKeyError> {
-            unsafe {
-                if ffi::secp256k1_ec_seckey_verify(ffi::secp256k1_context_static, data.as_c_ptr())
-                    == 0
-                {
-                    return Err(InvalidSecretKeyError);
-                }
-            }
-            Ok(SecretKey(data))
+            let valid = unsafe {
+                ffi::secp256k1_ec_seckey_verify(ffi::secp256k1_context_static, data.as_c_ptr()) != 0
+            };
+            let result = if valid { Ok(SecretKey(data)) } else { Err(InvalidSecretKeyError) };
+            secp256k1_sys::non_secure_erase_impl(&mut data, [0u8; SECRET_KEY_SIZE]);
+            result
         }
     }
 
@@ -133,8 +133,10 @@ impl Eq for SecretKey {}
 impl str::FromStr for SecretKey {
     type Err = FromHexError<InvalidSecretKeyError>;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let bytes = hex::decode_to_array(s).map_err(FromHexError::from_decode_err)?;
-        SecretKey::from_secret_bytes(bytes).map_err(FromHexError::invalid)
+        let mut bytes = hex::decode_to_array(s).map_err(FromHexError::from_decode_err)?;
+        let result = SecretKey::from_secret_bytes(bytes).map_err(FromHexError::invalid);
+        secp256k1_sys::non_secure_erase_impl(&mut bytes, [0u8; constants::SECRET_KEY_SIZE]);
+        result
     }
 }
 
@@ -147,7 +149,10 @@ impl SecretKey {
     #[cfg(feature = "getrandom")]
     pub fn random() -> Result<Self, getrandom::Error> {
         loop {
-            if let Ok(key) = Self::from_secret_bytes(crate::random::strong_random32()?) {
+            let mut data = crate::random::strong_random32()?;
+            let result = Self::from_secret_bytes(data);
+            secp256k1_sys::non_secure_erase_impl(&mut data, [0u8; 32]);
+            if let Ok(key) = result {
                 return Ok(key);
             }
         }
@@ -171,8 +176,10 @@ impl SecretKey {
     )]
     pub fn new<R: rand::Rng + rand::CryptoRng + ?Sized>(rng: &mut R) -> Self {
         loop {
-            let data = crate::random_32_bytes(rng);
-            if let Ok(key) = Self::from_secret_bytes(data) {
+            let mut data = crate::random_32_bytes(rng);
+            let result = Self::from_secret_bytes(data);
+            secp256k1_sys::non_secure_erase_impl(&mut data, [0u8; 32]);
+            if let Ok(key) = result {
                 return key;
             }
         }
@@ -180,8 +187,10 @@ impl SecretKey {
 
     /// Converts a 32-byte array to a secret key.
     #[deprecated(since = "0.33.0", note = "use from_secret_bytes instead")]
-    pub fn from_byte_array(data: [u8; constants::SECRET_KEY_SIZE]) -> Result<SecretKey, Error> {
-        Self::from_secret_bytes(data).map_err(|_| Error::InvalidSecretKey)
+    pub fn from_byte_array(mut data: [u8; constants::SECRET_KEY_SIZE]) -> Result<SecretKey, Error> {
+        let result = Self::from_secret_bytes(data).map_err(|_| Error::InvalidSecretKey);
+        secp256k1_sys::non_secure_erase_impl(&mut data, [0u8; constants::SECRET_KEY_SIZE]);
+        result
     }
 
     /// Creates a new secret key using data from BIP-0340 [`Keypair`].
@@ -207,7 +216,9 @@ impl SecretKey {
             );
             debug_assert_eq!(ret, 1);
         }
-        Self::from_secret_bytes(sk).expect("a valid Keypair has a valid SecretKey")
+        let result = Self::from_secret_bytes(sk).expect("a valid Keypair has a valid SecretKey");
+        secp256k1_sys::non_secure_erase_impl(&mut sk, [0u8; constants::SECRET_KEY_SIZE]);
+        result
     }
 
     /// Returns the secret key as a byte value.
@@ -246,6 +257,29 @@ impl SecretKey {
             } else {
                 Ok(self)
             }
+        }
+    }
+
+    /// Adds another secret key modulo the curve order without consuming either input.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidTweak`] if the sum is zero.
+    #[inline]
+    #[must_use = "you forgot to use the tweaked secret key"]
+    pub fn add_secret_tweak(&self, tweak: &SecretKey) -> Result<SecretKey, Error> {
+        let mut candidate = self.clone();
+        let ret = unsafe {
+            ffi::secp256k1_ec_seckey_tweak_add(
+                ffi::secp256k1_context_static,
+                candidate.as_mut_c_ptr(),
+                tweak.as_c_ptr(),
+            )
+        };
+        if ret == 1 {
+            Ok(candidate)
+        } else {
+            Err(Error::InvalidTweak)
         }
     }
 

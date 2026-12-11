@@ -184,6 +184,8 @@ impl RecoverableSignature {
             &rerandomize,
         );
 
+        secp256k1_sys::non_secure_erase_impl(&mut rerandomize, [0u8; 32]);
+
         RecoverableSignature::from(ret)
     }
 

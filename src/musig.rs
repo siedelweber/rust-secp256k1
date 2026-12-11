@@ -55,6 +55,10 @@ impl fmt::Display for ParseError {
 #[allow(missing_copy_implementations)]
 pub struct SessionSecretRand([u8; 32]);
 impl_non_secure_erase!(SessionSecretRand, 0, [0u8; 32]);
+
+impl Drop for SessionSecretRand {
+    fn drop(&mut self) { self.non_secure_erase(); }
+}
 impl_constant_secret_debug!(SessionSecretRand);
 
 impl SessionSecretRand {
@@ -72,12 +76,14 @@ impl SessionSecretRand {
     /// randomness.
     #[cfg(feature = "getrandom")]
     pub fn random() -> Result<Self, getrandom::Error> {
-        let bytes = crate::random::strong_random32()?;
+        let mut bytes = crate::random::strong_random32()?;
         assert!(
             !crate::secret::compare_array_eq_const(&bytes, &[0; 32]),
             "strong_random32 returned an all-zero session secret",
         );
-        Ok(SessionSecretRand(bytes))
+        let secret = SessionSecretRand(bytes);
+        secp256k1_sys::non_secure_erase_impl(&mut bytes, [0u8; 32]);
+        Ok(secret)
     }
 
     /// Creates a new [`SessionSecretRand`] with random bytes from the given rng.
@@ -87,8 +93,10 @@ impl SessionSecretRand {
         note = "use SessionSecretRand::random instead (requires the getrandom feature)"
     )]
     pub fn from_rng<R: rand::Rng + rand::CryptoRng + ?Sized>(rng: &mut R) -> Self {
-        let session_secrand = crate::random_32_bytes(rng);
-        SessionSecretRand(session_secrand)
+        let mut session_secrand = crate::random_32_bytes(rng);
+        let secret = SessionSecretRand(session_secrand);
+        secp256k1_sys::non_secure_erase_impl(&mut session_secrand, [0u8; 32]);
+        secret
     }
 
     /// Creates a new [`SessionSecretRand`] with the given bytes mixed with secret key material.
@@ -137,7 +145,7 @@ impl SessionSecretRand {
         // The upstream function only fails on null arguments.
         debug_assert_eq!(ret, 1);
 
-        for (this, that) in mixed.iter_mut().zip(sk.to_secret_bytes().iter()) {
+        for (this, that) in mixed.iter_mut().zip(sk.as_secret_bytes().iter()) {
             *this ^= *that;
         }
 
@@ -148,7 +156,9 @@ impl SessionSecretRand {
             "session secrets may not be all zero",
         );
 
-        SessionSecretRand(mixed)
+        let secret = SessionSecretRand(mixed);
+        secp256k1_sys::non_secure_erase_impl(&mut mixed, [0u8; 32]);
+        secret
     }
 
     /// Creates a new [`SessionSecretRand`] directly from the given bytes, without mixing in
@@ -165,7 +175,7 @@ impl SessionSecretRand {
     /// # Panics
     ///
     /// Panics if passed the all-zeros string. This is disallowed by the upstream library.
-    pub fn assume_uniformly_random(inner: [u8; 32]) -> Self {
+    pub fn assume_uniformly_random(mut inner: [u8; 32]) -> Self {
         // See SecretKey::eq for this "constant-time" algorithm for comparison against zero.
         let inner_or = inner.iter().fold(0, |accum, x| accum | *x);
         assert!(
@@ -173,7 +183,9 @@ impl SessionSecretRand {
             "session secrets may not be all zero",
         );
 
-        SessionSecretRand(inner)
+        let secret = SessionSecretRand(inner);
+        secp256k1_sys::non_secure_erase_impl(&mut inner, [0u8; 32]);
+        secret
     }
 
     /// Obtains the inner bytes of the [`SessionSecretRand`].
@@ -289,8 +301,8 @@ pub fn new_nonce_pair(
     let cache_ptr = key_agg_cache.map(|e| e.as_ptr()).unwrap_or(core::ptr::null());
 
     let mut seed = session_secrand.to_secret_bytes();
-    if let Some(bytes) = sec_key {
-        for (this, that) in seed.iter_mut().zip(bytes.to_secret_bytes().iter()) {
+    if let Some(bytes) = sec_key.as_ref() {
+        for (this, that) in seed.iter_mut().zip(bytes.as_secret_bytes().iter()) {
             *this ^= *that;
         }
     }
@@ -326,6 +338,7 @@ pub fn new_nonce_pair(
             },
             &seed,
         );
+        secp256k1_sys::non_secure_erase_impl(&mut seed, [0u8; 32]);
 
         if ret == 0 {
             // Rust type system guarantees that
@@ -433,6 +446,7 @@ pub fn new_nonce_pair_counter(
             },
             &seed,
         );
+        secp256k1_sys::non_secure_erase_impl(&mut seed, [0u8; 32]);
 
         if ret == 0 {
             // Rust type system guarantees that
@@ -1424,6 +1438,7 @@ impl Session {
     ) -> PartialSignature {
         unsafe {
             let mut partial_sig = MaybeUninit::<ffi::MusigPartialSignature>::uninit();
+            let mut seed = keypair.to_secret_bytes();
 
             let res = crate::with_global_context(
                 |secp: &Secp256k1<crate::AllPreallocated>| {
@@ -1436,8 +1451,10 @@ impl Session {
                         self.as_ptr(),
                     )
                 },
-                &keypair.to_secret_bytes(),
+                &seed,
             );
+
+            secp256k1_sys::non_secure_erase_impl(&mut seed, [0u8; 32]);
 
             assert_eq!(res, 1);
             PartialSignature(partial_sig.assume_init())

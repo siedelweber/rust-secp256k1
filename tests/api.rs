@@ -34,7 +34,7 @@ struct PublicStructs {
 }
 
 /// A struct that includes all "secret" structures.
-#[derive(Debug, PartialEq, Eq, Copy, Clone)]
+#[derive(Debug, PartialEq, Eq, Clone)]
 struct SecretStructs {
     a: SecretKey,
     b: ecdh::SharedSecret,

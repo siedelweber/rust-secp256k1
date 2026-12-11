@@ -1,5 +1,14 @@
 # Unreleased
 
+* Remove `Copy` from `SecretKey`, `Keypair`, and both `SharedSecret` types;
+  retain explicit `Clone` and erase each owner when dropped. Also erase
+  `musig::SessionSecretRand` and the raw `ffi::MusigSecNonce` when dropped, so an
+  unused secret nonce is erased too. Remove `Hash` from `SecretKey` and both
+  `SharedSecret` types; `Keypair` still hashes its public key.
+* Add `SecretKey::add_secret_tweak` for borrowed secret operands without
+  converting them to `Scalar`. Change
+  `ellswift::SharedSecret::to_secret_bytes` to borrow its receiver. Explicit
+  byte exports and feature-gated serde serialization remain available.
 * Make `Debug` print a constant for `SecretKey`, `Keypair`, `ecdh::SharedSecret`,
   `ellswift::SharedSecret`, `musig::SessionSecretRand`, `musig::SecretNonce`, and the
   raw `ffi::Keypair` and `ffi::MusigSecNonce`: each prints its type name and

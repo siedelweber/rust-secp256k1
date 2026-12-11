@@ -1,0 +1,39 @@
+From 87ddfa0fd2a487eec393e97effbecc066ff8e683 Mon Sep 17 00:00:00 2001
+From: benma's agent <benma-agent@bitbox.swiss>
+Date: Wed, 14 Oct 2026 20:20:35 +0200
+Subject: [PATCH] scalar: clear the 4x64 multiplication temporary
+
+The 4x64 scalar multiplication implementation stores the full 512-bit
+product in a local l[8] array before reducing it modulo the group order.
+Reduction does not erase this array, so secret-derived product data can
+remain on the stack after multiplication returns.
+
+For example, Schnorr signing multiplies the public challenge by the
+secret key. Clearing the signing accumulator does not erase this
+separate copy of the unreduced product, which can expose the key if
+recovered from memory together with the public challenge.
+
+Clear l immediately after reduction with secp256k1_memclear_explicit.
+The wipe is unconditional and uses the existing compiler-resistant
+primitive, without changing the multiplication result or aliasing
+behavior. This addresses the 4x64 product array, not every intermediate
+or compiler-generated copy elsewhere in scalar arithmetic.
+---
+ src/scalar_4x64_impl.h | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/src/scalar_4x64_impl.h b/src/scalar_4x64_impl.h
+index b914136..571202c 100644
+--- a/src/scalar_4x64_impl.h
++++ b/src/scalar_4x64_impl.h
+@@ -863,6 +863,7 @@ static void secp256k1_scalar_mul(secp256k1_scalar *r, const secp256k1_scalar *a,
+ 
+     secp256k1_scalar_mul_512(l, a, b);
+     secp256k1_scalar_reduce_512(r, l);
++    secp256k1_memclear_explicit(l, sizeof(l));
+ 
+     SECP256K1_SCALAR_VERIFY(r);
+ }
+-- 
+2.55.0
+

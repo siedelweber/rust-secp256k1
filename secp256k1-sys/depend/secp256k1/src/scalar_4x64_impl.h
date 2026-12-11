@@ -863,6 +863,7 @@ static void rustsecp256k1_v0_14_scalar_mul(rustsecp256k1_v0_14_scalar *r, const 
 
     rustsecp256k1_v0_14_scalar_mul_512(l, a, b);
     rustsecp256k1_v0_14_scalar_reduce_512(r, l);
+    rustsecp256k1_v0_14_memclear_explicit(l, sizeof(l));
 
     SECP256K1_SCALAR_VERIFY(r);
 }
@@ -979,6 +980,7 @@ static void rustsecp256k1_v0_14_scalar_inverse(rustsecp256k1_v0_14_scalar *r, co
 
     SECP256K1_SCALAR_VERIFY(r);
     VERIFY_CHECK(rustsecp256k1_v0_14_scalar_is_zero(r) == zero_in);
+    rustsecp256k1_v0_14_memclear_explicit(&s, sizeof(s));
 }
 
 static void rustsecp256k1_v0_14_scalar_inverse_var(rustsecp256k1_v0_14_scalar *r, const rustsecp256k1_v0_14_scalar *x) {

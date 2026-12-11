@@ -458,6 +458,7 @@ static void rustsecp256k1_v0_14_fe_impl_inv(rustsecp256k1_v0_14_fe *r, const rus
     rustsecp256k1_v0_14_fe_to_signed62(&s, &tmp);
     rustsecp256k1_v0_14_modinv64(&s, &rustsecp256k1_v0_14_const_modinfo_fe);
     rustsecp256k1_v0_14_fe_from_signed62(r, &s);
+    rustsecp256k1_v0_14_memclear_explicit(&s, sizeof(s));
 }
 
 static void rustsecp256k1_v0_14_fe_impl_inv_var(rustsecp256k1_v0_14_fe *r, const rustsecp256k1_v0_14_fe *x) {

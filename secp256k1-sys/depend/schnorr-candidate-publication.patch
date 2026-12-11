@@ -1,0 +1,69 @@
+diff --git a/src/modules/schnorrsig/main_impl.h b/src/modules/schnorrsig/main_impl.h
+index 6130e78..274e980 100644
+--- a/src/modules/schnorrsig/main_impl.h
++++ b/src/modules/schnorrsig/main_impl.h
+@@ -128,6 +128,7 @@ static int secp256k1_schnorrsig_sign_internal(const secp256k1_context* ctx, unsi
+     unsigned char nonce32[32] = { 0 };
+     unsigned char pk_buf[32];
+     unsigned char seckey[32];
++    unsigned char candidate[64];
+     int ret = 1;
+ 
+     VERIFY_CHECK(ctx != NULL);
+@@ -169,14 +170,16 @@ static int secp256k1_schnorrsig_sign_internal(const secp256k1_context* ctx, unsi
+         secp256k1_scalar_negate(&k, &k);
+     }
+     secp256k1_fe_normalize_var(&r.x);
+-    secp256k1_fe_get_b32(&sig64[0], &r.x);
++    secp256k1_fe_get_b32(&candidate[0], &r.x);
+ 
+-    secp256k1_schnorrsig_challenge(secp256k1_get_hash_context(ctx), &e, &sig64[0], msg, msglen, pk_buf);
++    secp256k1_schnorrsig_challenge(secp256k1_get_hash_context(ctx), &e, &candidate[0], msg, msglen, pk_buf);
+     secp256k1_scalar_mul(&e, &e, &sk);
+     secp256k1_scalar_add(&e, &e, &k);
+-    secp256k1_scalar_get_b32(&sig64[32], &e);
++    secp256k1_scalar_get_b32(&candidate[32], &e);
+ 
+-    secp256k1_memczero(sig64, 64, !ret);
++    secp256k1_memczero(candidate, 64, !ret);
++    memcpy(sig64, candidate, sizeof(candidate));
++    secp256k1_memclear_explicit(candidate, sizeof(candidate));
+     /* The signature scalar is secret if signing failed. */
+     secp256k1_scalar_clear(&e);
+     secp256k1_scalar_clear(&k);
+diff --git a/src/modules/schnorrsig/tests_impl.h b/src/modules/schnorrsig/tests_impl.h
+index 12403c5..64494cf 100644
+--- a/src/modules/schnorrsig/tests_impl.h
++++ b/src/modules/schnorrsig/tests_impl.h
+@@ -778,6 +778,20 @@ static int nonce_function_failing(unsigned char *nonce32, const unsigned char *m
+     return 0;
+ }
+ 
++/* Nonce function that writes a candidate nonce but refuses to sign. */
++static int nonce_function_failing_after_write(unsigned char *nonce32, const unsigned char *msg, size_t msglen, const unsigned char *key32, const unsigned char *xonly_pk32, const unsigned char *algo, size_t algolen, void *data) {
++    (void) msg;
++    (void) msglen;
++    (void) key32;
++    (void) xonly_pk32;
++    (void) algo;
++    (void) algolen;
++    (void) data;
++
++    memset(nonce32, 0x42, 32);
++    return 0;
++}
++
+ /* Nonce function that sets nonce to 0 */
+ static int nonce_function_0(unsigned char *nonce32, const unsigned char *msg, size_t msglen, const unsigned char *key32, const unsigned char *xonly_pk32, const unsigned char *algo, size_t algolen, void *data) {
+     (void) msg;
+@@ -831,6 +845,10 @@ static void test_schnorrsig_sign_internal(void) {
+     extraparams.noncefp = nonce_function_failing;
+     CHECK(secp256k1_schnorrsig_sign_custom(CTX, sig, msg, sizeof(msg), &keypair, &extraparams) == 0);
+     CHECK(secp256k1_memcmp_var(sig, zeros64, sizeof(sig)) == 0);
++    memset(sig, 0xa5, sizeof(sig));
++    extraparams.noncefp = nonce_function_failing_after_write;
++    CHECK(secp256k1_schnorrsig_sign_custom(CTX, sig, msg, sizeof(msg), &keypair, &extraparams) == 0);
++    CHECK(secp256k1_memcmp_var(sig, zeros64, sizeof(sig)) == 0);
+     memset(&sig, 1, sizeof(sig));
+     extraparams.noncefp = nonce_function_0;
+     CHECK(secp256k1_schnorrsig_sign_custom(CTX, sig, msg, sizeof(msg), &keypair, &extraparams) == 0);

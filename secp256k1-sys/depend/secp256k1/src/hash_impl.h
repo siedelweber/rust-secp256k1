@@ -284,6 +284,7 @@ static void rustsecp256k1_v0_14_hmac_sha256_initialize(const rustsecp256k1_v0_14
         rustsecp256k1_v0_14_sha256_initialize(&sha256);
         rustsecp256k1_v0_14_sha256_write(hash_ctx, &sha256, key, keylen);
         rustsecp256k1_v0_14_sha256_finalize(hash_ctx, &sha256, rkey);
+        rustsecp256k1_v0_14_sha256_clear(&sha256);
         memset(rkey + 32, 0, 32);
     }
 
@@ -344,6 +345,7 @@ static void rustsecp256k1_v0_14_rfc6979_hmac_sha256_initialize(const rustsecp256
     rustsecp256k1_v0_14_hmac_sha256_initialize(hash_ctx, &hmac, rng->k, 32);
     rustsecp256k1_v0_14_hmac_sha256_write(hash_ctx, &hmac, rng->v, 32);
     rustsecp256k1_v0_14_hmac_sha256_finalize(hash_ctx, &hmac, rng->v);
+    rustsecp256k1_v0_14_hmac_sha256_clear(&hmac);
     rng->retry = 0;
 }
 
@@ -359,6 +361,7 @@ static void rustsecp256k1_v0_14_rfc6979_hmac_sha256_generate(const rustsecp256k1
         rustsecp256k1_v0_14_hmac_sha256_initialize(hash_ctx, &hmac, rng->k, 32);
         rustsecp256k1_v0_14_hmac_sha256_write(hash_ctx, &hmac, rng->v, 32);
         rustsecp256k1_v0_14_hmac_sha256_finalize(hash_ctx, &hmac, rng->v);
+        rustsecp256k1_v0_14_hmac_sha256_clear(&hmac);
     }
 
     while (outlen > 0) {
@@ -367,6 +370,7 @@ static void rustsecp256k1_v0_14_rfc6979_hmac_sha256_generate(const rustsecp256k1
         rustsecp256k1_v0_14_hmac_sha256_initialize(hash_ctx, &hmac, rng->k, 32);
         rustsecp256k1_v0_14_hmac_sha256_write(hash_ctx, &hmac, rng->v, 32);
         rustsecp256k1_v0_14_hmac_sha256_finalize(hash_ctx, &hmac, rng->v);
+        rustsecp256k1_v0_14_hmac_sha256_clear(&hmac);
         if (now > 32) {
             now = 32;
         }

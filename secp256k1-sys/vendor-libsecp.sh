@@ -106,6 +106,9 @@ patch "$DIR/src/secp256k1.c" "./secp256k1.c.patch"
 patch "$DIR/src/scratch.h" "./scratch.h.patch"
 patch "$DIR/src/scratch_impl.h" "./scratch_impl.h.patch"
 patch "$DIR/src/util.h" "./util.h.patch"
+patch --forward --fuzz=0 -p1 -d "$DIR" < "./upstream-pr1967-hmac-states.patch"
+patch --forward --fuzz=0 -p1 -d "$DIR" < "./upstream-pr1966-1-schnorr-accumulator.patch"
+patch --forward --fuzz=0 -p1 -d "$DIR" < "./schnorr-candidate-publication.patch"
 
 # Prefix all methods with rustsecp and a version prefix
 find "$DIR" \

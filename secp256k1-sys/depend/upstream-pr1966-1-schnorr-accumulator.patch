@@ -1,0 +1,37 @@
+From c348001dc7f60ff3a4ae446cc116887d8a4cae9b Mon Sep 17 00:00:00 2001
+From: benma's agent <benma-agent@bitbox.swiss>
+Date: Wed, 14 Oct 2026 20:10:34 +0200
+Subject: [PATCH] schnorrsig: clear the signing accumulator
+
+The signing accumulator e holds the public signature scalar on success,
+but that value must remain secret when signing fails.
+
+With a valid keypair, a failing nonce callback or a nonce that reduces to
+zero still runs the signing arithmetic using the dummy nonce k = 1. The
+signature output is cleared before returning failure, but e retained
+1 + challenge * sk modulo the curve order. Recovering this value from
+memory, together with the message and public key, allows recovery of the
+secret key whenever the challenge is nonzero.
+
+Clear e unconditionally after its last use with secp256k1_scalar_clear,
+which uses the existing compiler-resistant memory clearing primitive.
+---
+ src/modules/schnorrsig/main_impl.h | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/modules/schnorrsig/main_impl.h b/src/modules/schnorrsig/main_impl.h
+index 6224d65..7f52424 100644
+--- a/src/modules/schnorrsig/main_impl.h
++++ b/src/modules/schnorrsig/main_impl.h
+@@ -177,6 +177,8 @@ static int secp256k1_schnorrsig_sign_internal(const secp256k1_context* ctx, unsi
+     secp256k1_scalar_get_b32(&sig64[32], &e);
+ 
+     secp256k1_memczero(sig64, 64, !ret);
++    /* The signature scalar is secret if signing failed. */
++    secp256k1_scalar_clear(&e);
+     secp256k1_scalar_clear(&k);
+     secp256k1_scalar_clear(&sk);
+     secp256k1_memclear_explicit(seckey, sizeof(seckey));
+-- 
+2.55.0
+

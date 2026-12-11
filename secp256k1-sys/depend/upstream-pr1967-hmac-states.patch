@@ -1,0 +1,55 @@
+From 13726d4dfaf3f54ed4f4c8ce66110700df10e648 Mon Sep 17 00:00:00 2001
+From: Ferdinando Ametrano <ferdinando@ametrano.net>
+Date: Thu, 15 Oct 2026 06:20:59 +0200
+Subject: [PATCH] hash: clear HMAC states after use
+
+The RFC6979 initialize and generate functions keep HMAC states in
+local variables and never clear them, so the last state stays on the
+stack after a nonce is derived. secp256k1_hmac_sha256_clear exists for
+this but has no caller.
+
+Clear each of these states after its last use. Also clear the SHA256
+state that hashes an HMAC key longer than 64 bytes.
+---
+ src/hash_impl.h | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/src/hash_impl.h b/src/hash_impl.h
+index 932367f..212d0d6 100644
+--- a/src/hash_impl.h
++++ b/src/hash_impl.h
+@@ -284,6 +284,7 @@ static void secp256k1_hmac_sha256_initialize(const secp256k1_hash_ctx *hash_ctx,
+         secp256k1_sha256_initialize(&sha256);
+         secp256k1_sha256_write(hash_ctx, &sha256, key, keylen);
+         secp256k1_sha256_finalize(hash_ctx, &sha256, rkey);
++        secp256k1_sha256_clear(&sha256);
+         memset(rkey + 32, 0, 32);
+     }
+ 
+@@ -344,6 +345,7 @@ static void secp256k1_rfc6979_hmac_sha256_initialize(const secp256k1_hash_ctx *h
+     secp256k1_hmac_sha256_initialize(hash_ctx, &hmac, rng->k, 32);
+     secp256k1_hmac_sha256_write(hash_ctx, &hmac, rng->v, 32);
+     secp256k1_hmac_sha256_finalize(hash_ctx, &hmac, rng->v);
++    secp256k1_hmac_sha256_clear(&hmac);
+     rng->retry = 0;
+ }
+ 
+@@ -359,6 +361,7 @@ static void secp256k1_rfc6979_hmac_sha256_generate(const secp256k1_hash_ctx *has
+         secp256k1_hmac_sha256_initialize(hash_ctx, &hmac, rng->k, 32);
+         secp256k1_hmac_sha256_write(hash_ctx, &hmac, rng->v, 32);
+         secp256k1_hmac_sha256_finalize(hash_ctx, &hmac, rng->v);
++        secp256k1_hmac_sha256_clear(&hmac);
+     }
+ 
+     while (outlen > 0) {
+@@ -367,6 +370,7 @@ static void secp256k1_rfc6979_hmac_sha256_generate(const secp256k1_hash_ctx *has
+         secp256k1_hmac_sha256_initialize(hash_ctx, &hmac, rng->k, 32);
+         secp256k1_hmac_sha256_write(hash_ctx, &hmac, rng->v, 32);
+         secp256k1_hmac_sha256_finalize(hash_ctx, &hmac, rng->v);
++        secp256k1_hmac_sha256_clear(&hmac);
+         if (now > 32) {
+             now = 32;
+         }
+-- 
+2.55.0
+

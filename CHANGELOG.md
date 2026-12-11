@@ -1,5 +1,12 @@
 # Unreleased
 
+* Add `schnorr::try_sign_with_aux_rand_and_context` for a 32-byte message,
+  caller-supplied auxiliary bytes and a borrowed signing context, which it does
+  not randomize; native signing failure returns
+  `schnorr::SigningError::NativeFailure` without a signature.
+* Add `Keypair::from_secret_bytes_with_context` to derive a keypair using
+  a caller-supplied signing context without randomizing it, returning
+  `InvalidSecretKeyError` for invalid secret bytes.
 * Remove `Copy` from `SecretKey`, `Keypair`, and both `SharedSecret` types;
   retain explicit `Clone` and erase each owner when dropped. Also erase
   `musig::SessionSecretRand` and the raw `ffi::MusigSecNonce` when dropped, so an

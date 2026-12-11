@@ -104,6 +104,62 @@ impl Signature {
     }
 }
 
+/// Error returned when native Schnorr signing fails.
+#[allow(missing_copy_implementations)] // Match the crate's typed-error convention.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SigningError {
+    /// Native signing did not produce a signature.
+    NativeFailure,
+}
+
+impl fmt::Display for SigningError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("native Schnorr signing failed")
+    }
+}
+
+#[cfg(feature = "std")]
+impl std::error::Error for SigningError {}
+
+fn signature_from_signing_result(
+    result: ffi::types::c_int,
+    sig: [u8; constants::SCHNORR_SIGNATURE_SIZE],
+) -> Result<Signature, SigningError> {
+    if result == 1 {
+        Ok(Signature(sig))
+    } else {
+        Err(SigningError::NativeFailure)
+    }
+}
+
+/// Signs a 32-byte message using the supplied signing context and auxiliary bytes.
+///
+/// This operation does not randomize the context. A shared context cannot be reseeded by this
+/// function; callers decide how to construct and randomize it before signing.
+///
+/// # Errors
+///
+/// Returns [`SigningError::NativeFailure`] if native signing fails. No signature is returned.
+pub fn try_sign_with_aux_rand_and_context<C: Signing>(
+    context: &Secp256k1<C>,
+    message: &[u8; 32],
+    keypair: &Keypair,
+    aux: &[u8; 32],
+) -> Result<Signature, SigningError> {
+    let mut sig = [0u8; constants::SCHNORR_SIGNATURE_SIZE];
+    let result = unsafe {
+        ffi::secp256k1_schnorrsig_sign32(
+            context.ctx.as_ptr(),
+            sig.as_mut_c_ptr(),
+            message.as_c_ptr(),
+            keypair.as_c_ptr(),
+            aux.as_c_ptr(),
+        )
+    };
+    signature_from_signing_result(result, sig)
+}
+
 fn sign_helper(msg: &[u8], keypair: &Keypair, nonce_data: *const ffi::types::c_uchar) -> Signature {
     unsafe {
         let mut sig = [0u8; constants::SCHNORR_SIGNATURE_SIZE];
@@ -265,6 +321,57 @@ mod tests {
     use crate::schnorr::{Keypair, Signature, XOnlyPublicKey};
     use crate::Error::InvalidPublicKey;
     use crate::{constants, Secp256k1, SecretKey};
+
+    #[test]
+    fn signing_result_has_two_arms() {
+        let bytes = [0x5a; constants::SCHNORR_SIGNATURE_SIZE];
+        assert_eq!(signature_from_signing_result(1, bytes), Ok(Signature::from_byte_array(bytes)));
+        assert_eq!(signature_from_signing_result(0, bytes), Err(SigningError::NativeFailure));
+        assert_eq!(signature_from_signing_result(-1, bytes), Err(SigningError::NativeFailure));
+    }
+
+    #[test]
+    fn explicit_context_capacity_and_invalid_keys() {
+        type SignOnly<'a> = crate::SignOnlyPreallocated<'a>;
+        type All<'a> = crate::AllPreallocated<'a>;
+        let query = Secp256k1::<SignOnly<'_>>::preallocate_signing_size();
+        let creation = Secp256k1::<All<'_>>::preallocate_size_gen();
+        let word_bytes = core::mem::size_of::<crate::AlignedType>();
+        std::eprintln!(
+            "context capacity: signing query {query} elements / {} bytes; creation {creation} elements / {} bytes; element {word_bytes} bytes",
+            query * word_bytes,
+            creation * word_bytes,
+        );
+        assert!(creation <= query);
+        assert!(query > 0);
+        let mut too_small = std::vec![crate::AlignedType::ZERO; query - 1];
+        assert!(matches!(
+            Secp256k1::<SignOnly<'_>>::preallocated_signing_only(&mut too_small),
+            Err(crate::Error::NotEnoughMemory)
+        ));
+
+        let mut storage = std::vec![crate::AlignedType::ZERO; query];
+        let context = Secp256k1::<SignOnly<'_>>::preallocated_signing_only(&mut storage)
+            .expect("query-sized signing context");
+        assert_eq!(
+            Keypair::from_secret_bytes_with_context(&context, [0; 32]),
+            Err(crate::InvalidSecretKeyError)
+        );
+        assert_eq!(
+            Keypair::from_secret_bytes_with_context(&context, [0xff; 32]),
+            Err(crate::InvalidSecretKeyError)
+        );
+        let order = [
+            0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+            0xff, 0xfe, 0xba, 0xae, 0xdc, 0xe6, 0xaf, 0x48, 0xa0, 0x3b, 0xbf, 0xd2, 0x5e, 0x8c,
+            0xd0, 0x36, 0x41, 0x41,
+        ];
+        assert_eq!(
+            Keypair::from_secret_bytes_with_context(&context, order),
+            Err(crate::InvalidSecretKeyError)
+        );
+        assert!(Keypair::from_secret_bytes_with_context(&context, [1; 32]).is_ok());
+    }
 
     #[cfg(not(secp256k1_fuzz))]
     macro_rules! hex_32 {
@@ -758,20 +865,39 @@ mod tests {
             },
         ];
 
-        for TestVector {
-            secret_key,
-            public_key,
-            aux_rand,
-            message,
-            signature,
-            should_fail_verify,
-        } in vectors
+        let mut storage = std::vec![
+            crate::AlignedType::ZERO;
+            Secp256k1::<crate::AllPreallocated<'_>>::preallocate_size_gen()
+        ];
+        let context = Secp256k1::<crate::AllPreallocated<'_>>::preallocated_new(&mut storage)
+            .expect("preallocated signing context");
+        for (
+            index,
+            TestVector { secret_key, public_key, aux_rand, message, signature, should_fail_verify },
+        ) in vectors.into_iter().enumerate()
         {
             if let (Some(secret_key), Some(aux_rand)) = (secret_key, aux_rand) {
-                let keypair = Keypair::from_secret_bytes(secret_key).unwrap();
+                let keypair = if index < 4 {
+                    Keypair::from_secret_bytes_with_context(&context, secret_key).unwrap()
+                } else {
+                    Keypair::from_secret_bytes(secret_key).unwrap()
+                };
                 assert_eq!(keypair.x_only_public_key().0.to_byte_array(), public_key);
                 let sig = sign_with_aux_rand(&message, &keypair, &aux_rand);
                 assert_eq!(sig.to_byte_array(), signature);
+                if index < 4 {
+                    let fixed_message: &[u8; 32] = message.as_slice().try_into().unwrap();
+                    let explicit = try_sign_with_aux_rand_and_context(
+                        &context,
+                        fixed_message,
+                        &keypair,
+                        &aux_rand,
+                    )
+                    .unwrap();
+                    assert_eq!(explicit.to_byte_array(), signature);
+                    let public = XOnlyPublicKey::from_byte_array(public_key).unwrap();
+                    assert!(verify(&explicit, fixed_message, &public).is_ok());
+                }
             }
             let sig = Signature::from_byte_array(signature);
             let is_verified = if let Ok(pubkey) = XOnlyPublicKey::from_byte_array(public_key) {

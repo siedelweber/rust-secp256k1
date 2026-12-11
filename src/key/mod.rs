@@ -20,7 +20,9 @@ use crate::ellswift::ElligatorSwift;
 use crate::ffi::types::{c_int, c_uint};
 use crate::ffi::{self, CPtr};
 use crate::Error::{self, InvalidPublicKey, InvalidPublicKeySum};
-use crate::{constants, ecdsa, schnorr, FromHexError, Message, NonZeroScalar, Scalar, Secp256k1};
+use crate::{
+    constants, ecdsa, schnorr, FromHexError, Message, NonZeroScalar, Scalar, Secp256k1, Signing,
+};
 
 /// Public key - used to verify ECDSA signatures and to do Taproot tweaks.
 ///
@@ -630,6 +632,33 @@ impl Keypair {
             {
                 let keypair = Keypair(kp);
                 kp.non_secure_erase();
+                Ok(keypair)
+            } else {
+                Err(InvalidSecretKeyError)
+            }
+        };
+        secp256k1_sys::non_secure_erase_impl(&mut data, [0u8; constants::SECRET_KEY_SIZE]);
+        result
+    }
+
+    /// Derives a [`Keypair`] from secret bytes with the supplied signing context.
+    ///
+    /// This operation does not randomize the context.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`InvalidSecretKeyError`] if the bytes are zero or not below the curve order.
+    pub fn from_secret_bytes_with_context<C: Signing>(
+        context: &Secp256k1<C>,
+        mut data: [u8; constants::SECRET_KEY_SIZE],
+    ) -> Result<Keypair, InvalidSecretKeyError> {
+        let result = unsafe {
+            let mut raw = ffi::Keypair::new();
+            let success =
+                ffi::secp256k1_keypair_create(context.ctx.as_ptr(), &mut raw, data.as_c_ptr());
+            if success == 1 {
+                let keypair = Keypair(raw);
+                raw.non_secure_erase();
                 Ok(keypair)
             } else {
                 Err(InvalidSecretKeyError)

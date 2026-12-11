@@ -1,5 +1,14 @@
 # Unreleased
 
+* Make `Debug` print a constant for `SecretKey`, `Keypair`, `ecdh::SharedSecret`,
+  `ellswift::SharedSecret`, `musig::SessionSecretRand`, `musig::SecretNonce`, and the
+  raw `ffi::Keypair` and `ffi::MusigSecNonce`: each prints its type name and
+  `<redacted>` whatever its value, and `Keypair` no longer shows its public key.
+  `Scalar` and `NonZeroScalar` are unchanged. Remove `display_secret` from `SecretKey`,
+  `Keypair`, `ecdh::SharedSecret`, `ellswift::SharedSecret` and
+  `musig::SessionSecretRand`, with the `DisplaySecret` value it returned; use
+  `to_secret_bytes`, or `as_secret_bytes` where the type provides it, when the secret
+  bytes are required.
 * Change `ecdsa::Signature::from_compact` to accept `[u8; 64]` instead of `&[u8]`,
   enforcing compact-signature length at compile time.
 * Change `ecdsa::RecoverableSignature::from_compact` to accept `[u8; 64]` instead of

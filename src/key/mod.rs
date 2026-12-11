@@ -812,10 +812,7 @@ impl Keypair {
 
 impl fmt::Debug for Keypair {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
-        f.debug_struct("Keypair")
-            .field("pubkey", &self.public_key())
-            .field("secret", &"<hidden>")
-            .finish()
+        f.write_str("Keypair(<redacted>)")
     }
 }
 
@@ -1689,7 +1686,7 @@ mod test {
             SecretKey::from_str("a3da5346582b9273dd4a2bb83bbdfad9c398863cff589b1c4646accc16fde327")
                 .unwrap();
 
-        assert_eq!(&format!("{:?}", sk), "SecretKey(55f970894288f83a)");
+        assert_eq!(&format!("{:?}", sk), "SecretKey(<redacted>)");
 
         assert_eq!(
             sk.to_secret_bytes().to_lower_hex_string(),
@@ -1698,7 +1695,22 @@ mod test {
     }
 
     #[test]
-    fn test_display_output() {
+    fn secret_key_and_keypair_debug_are_independent_of_value() {
+        let first = SecretKey::from_secret_bytes([1; 32]).unwrap();
+        let second = SecretKey::from_secret_bytes([2; 32]).unwrap();
+        assert_ne!(first.to_secret_bytes(), second.to_secret_bytes());
+        assert_eq!(format!("{:?}", first), "SecretKey(<redacted>)");
+        assert_eq!(format!("{:?}", first), format!("{:?}", second));
+
+        let first = Keypair::from_secret_key(&first);
+        let second = Keypair::from_secret_key(&second);
+        assert_ne!(first.public_key(), second.public_key());
+        assert_eq!(format!("{:?}", first), "Keypair(<redacted>)");
+        assert_eq!(format!("{:?}", first), format!("{:?}", second));
+    }
+
+    #[test]
+    fn test_secret_byte_export() {
         #[rustfmt::skip]
         static SK_BYTES: [u8; 32] = [
             0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01,
@@ -1721,10 +1733,7 @@ mod test {
         ])
         .expect("pk");
 
-        assert_eq!(
-            sk.display_secret().to_string(),
-            "01010101010101010001020304050607ffff0000ffff00006363636363636363"
-        );
+        assert_eq!(sk.to_secret_bytes(), SK_BYTES);
         assert_eq!(
             SecretKey::from_str("01010101010101010001020304050607ffff0000ffff00006363636363636363")
                 .unwrap(),

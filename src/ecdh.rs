@@ -10,7 +10,6 @@ use crate::ffi::{self, CPtr};
 use crate::key::{PublicKey, SecretKey};
 use crate::{constants, Error};
 
-// The logic for displaying shared secrets relies on this (see `secret.rs`).
 const SHARED_SECRET_SIZE: usize = constants::SECRET_KEY_SIZE;
 
 /// Enables two parties to create a shared secret without revealing their own secrets.
@@ -33,7 +32,7 @@ const SHARED_SECRET_SIZE: usize = constants::SECRET_KEY_SIZE;
 #[allow(clippy::derived_hash_with_manual_eq)]
 #[derive(Copy, Clone, Hash)]
 pub struct SharedSecret([u8; SHARED_SECRET_SIZE]);
-impl_display_secret!(SharedSecret);
+impl_constant_secret_debug!(SharedSecret);
 impl_non_secure_erase!(SharedSecret, 0, [0u8; SHARED_SECRET_SIZE]);
 
 impl PartialEq for SharedSecret {
@@ -203,6 +202,15 @@ mod tests {
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
     use super::SharedSecret;
+
+    #[test]
+    fn shared_secret_debug_is_independent_of_value() {
+        let first = SharedSecret::from_secret_bytes([1; 32]);
+        let second = SharedSecret::from_secret_bytes([2; 32]);
+        assert_ne!(first.to_secret_bytes(), second.to_secret_bytes());
+        assert_eq!(format!("{:?}", first), "SharedSecret(<redacted>)");
+        assert_eq!(format!("{:?}", first), format!("{:?}", second));
+    }
 
     #[test]
     fn ecdh() {
